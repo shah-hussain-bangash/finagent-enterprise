@@ -1,8 +1,9 @@
 import { CAPABILITIES, CAPABILITY_DETAILS } from "../../lib/capability-map";
+import PortalNav from "../PortalNav";
 
 export default function Capabilities() {
   return <div className="demo-portal">
-    <aside className="demo-nav"><strong>FinAgent Enterprise</strong><span>PORTAL PREVIEW</span><a href="/portal/">Overview</a><a href="/capabilities/" aria-current="page">Capabilities</a><a href="/workspace/">Workspace preview →</a><a href="/">Exit demo</a></aside>
+    <PortalNav current="capabilities" />
     <main className="demo-main">
       <div className="demo-warning"><strong>SYNTHETIC DEMO</strong> · Capability descriptions are a development map; this public site has no connected backend.</div>
       <section className="demo-content">

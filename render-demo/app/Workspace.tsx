@@ -27,6 +27,9 @@ const navigation: { title: string; items: View[] }[] = [
     title: "INVESTIGATION",
     items: [
       "Dashboard",
+      "Cases",
+      "Documents",
+      "Approvals",
       "Risk detection",
       "Transactions",
       "Investigation assistant",
@@ -296,6 +299,11 @@ export default function Workspace() {
   const [policy, setPolicy] = useState("KYC refresh");
   const [draftOwner, setDraftOwner] = useState("Maya Hassan");
   const [draftDue, setDraftDue] = useState("");
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("view");
+    const allowed: View[] = ["Cases", "Documents", "Approvals", "Supervisor", "Policies & evaluations"];
+    if (target && allowed.includes(target as View)) setView(target as View);
+  }, []);
   useEffect(() => {
     if (mobileNav) sidebarRef.current?.querySelector<HTMLButtonElement>(".ws-nav-group button")?.focus();
   }, [mobileNav]);
