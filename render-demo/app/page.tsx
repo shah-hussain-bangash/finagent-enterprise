@@ -1,3 +1,5 @@
+import DemoLogin from "./DemoLogin";
+
 function ShieldIcon({
   className = "",
 }: {
@@ -459,7 +461,7 @@ export default function SignInDemo() {
           <div className="fin-welcome"><span>Welcome to</span><h1 id="signin-heading">FinAgent <em>Enterprise</em></h1></div>
           <p className="fin-auth-subtitle">Explore the enterprise investigation portal</p>
           <p className="demo-note" role="note"><strong>Public synthetic demo.</strong> This preview has no account authentication or live case data. Do not enter real customer information.</p>
-          <a className="fin-google-button demo-enter" href="/portal/">Enter demo portal →</a>
+          <DemoLogin />
           <p className="demo-copy">Account sign-in is available in the full application; it is not connected in this preview.</p>
         </div>
         <p className="fin-auth-disclaimer">SYNTHETIC data only. Examples do not perform financial actions.</p>
