@@ -532,7 +532,7 @@ export default function Workspace() {
 
   return (
     <div className="fa-workspace" onClickCapture={(event) => {
-      if ((event.target as HTMLElement).closest("a")) {
+      if ((event.target as HTMLElement).closest("a[href='#']")) {
         event.preventDefault();
         setNotice("This public preview is not connected to the FinAgent portal or live case data.");
       }
@@ -584,8 +584,8 @@ export default function Workspace() {
         <div className="ws-sidebar-bottom">
           <span className="ws-status-dot" /> Public synthetic preview
           <p>Sample data · no production actions</p>
-          <Link href="#">
-            Open existing portal <Icon name="arrow" />
+          <Link href="/portal/">
+            Open demo portal <Icon name="arrow" />
           </Link>
         </div>
       </aside>

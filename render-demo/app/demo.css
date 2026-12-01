@@ -1,0 +1,16 @@
+.demo-note { padding: 14px; border-radius: 8px; background: #fff4d7; color: #5b440b; font-size: 14px; line-height: 1.5; }
+.demo-enter { display: block; text-align: center; text-decoration: none; margin: 20px 0 12px; }
+.demo-copy { color: #4f647d; font-size: 13px; line-height: 1.5; }
+.demo-portal { min-height: 100vh; display: flex; background: #eaf0f7; color: #082949; font-family: Arial, sans-serif; }
+.demo-nav { width: 205px; flex: 0 0 205px; box-sizing: border-box; display: flex; flex-direction: column; gap: 15px; padding: 28px 18px; color: white; background: #061a34; }
+.demo-nav strong { font-size: 16px; }.demo-nav span { color: #92cbe5; font-size: 10px; letter-spacing: .12em; margin-bottom: 20px; }
+.demo-nav a { color: white; text-decoration: none; padding: 11px; border-radius: 7px; font-size: 14px; }.demo-nav a[aria-current] { background: #0b6978; }
+.demo-main { width: 100%; min-width: 0; }.demo-warning { padding: 13px 24px; color: #5b440b; background: #fff1d0; font-size: 13px; }
+.demo-portal-hero { box-sizing: border-box; margin: 24px; padding: 40px; min-height: 230px; border-radius: 15px; color: white; background: #03192d url('/investigation-hero.png') center / cover no-repeat; }
+.demo-portal-hero p { max-width: 410px; color: #e3f4ff; line-height: 1.5; }.demo-portal-hero p:first-child,.demo-eyebrow { font-size: 11px; letter-spacing: .12em; font-weight: bold; color: #80d5eb; }
+.demo-portal-hero h1 { color: white; font-size: clamp(28px,3vw,40px); letter-spacing: -.04em; }.demo-portal-hero h1 span { color: #f4c763; }
+.demo-portal-hero a { display: inline-block; margin-top: 8px; padding: 12px 18px; background: #007f88; border-radius: 7px; color: white; text-decoration: none; font-weight: bold; }
+.demo-content { margin: 16px 24px; padding: 22px; background: white; border: 1px solid #d5e2ef; border-radius: 10px; }.demo-content h2 { font-size: 20px; }.demo-content p { color: #425d77; line-height: 1.5; }.demo-content a { color: #006387; font-weight: bold; }
+.demo-cards { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }.demo-cards article { padding: 18px; background: #f5f9fb; border: 1px solid #d5e6ef; border-radius: 8px; }.demo-cards span { color: #00848d; font-weight: bold; }.demo-cards h3 { font-size: 15px; }.demo-cards p,.demo-cards a { font-size: 13px; }
+@media (max-width: 800px) { .demo-portal { display: block; }.demo-nav { width: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; }.demo-nav span { display: none; }.demo-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }.demo-portal-hero { margin: 14px; padding: 24px; }.demo-content { margin: 14px; } }
+@media (max-width: 480px) { .demo-cards { grid-template-columns: 1fr; } }
