@@ -1,0 +1,11 @@
+services:
+  - type: web
+    runtime: static
+    name: finagent-synthetic-preview
+    rootDir: render-demo
+    buildCommand: npm ci --no-audit --no-fund && npm run build
+    staticPublishPath: ./out
+    autoDeployTrigger: off
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
