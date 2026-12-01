@@ -1,6 +1,13 @@
 import { CAPABILITIES, CAPABILITY_DETAILS } from "../../lib/capability-map";
 import PortalNav from "../PortalNav";
 
+// Only link areas with a corresponding illustrative screen in this static demo.
+const sampleViews: readonly (string | null)[] = [
+  "Dashboard", "Cases", "Cases", "Cases", null, "Transactions", "Risk detection", null,
+  "Evidence provenance", "Bilingual evidence", "Review comparison", "Approvals", "Supervisor",
+  "Supervisor", "Security", "Policies & evaluations", "AI evaluation lab", null, "AI security testing", null,
+];
+
 export default function Capabilities() {
   return <div className="demo-portal">
     <PortalNav current="capabilities" />
@@ -14,6 +21,7 @@ export default function Capabilities() {
           <span>{String(index + 1).padStart(2, "0")}</span>
           <h2>{item.title}</h2><p>{item.description}</p><p><strong>Remaining:</strong> {item.remaining}</p>
           <details><summary>View capability scope</summary><ul>{CAPABILITY_DETAILS[index]?.map((detail) => <li key={detail}>{detail}</li>)}</ul></details>
+          {sampleViews[index] && <p><a href={`/workspace/?view=${encodeURIComponent(sampleViews[index])}`}>Open related sample →</a></p>}
         </article>)}</div>
         <p><a href="/workspace/">Explore the synthetic workspace →</a></p>
       </section>

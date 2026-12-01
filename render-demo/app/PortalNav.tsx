@@ -8,6 +8,7 @@ export default function PortalNav({ current }: { current: "overview" | "capabili
     <a href="/workspace/?view=Approvals">Reviews · sample</a>
     <a href="/workspace/?view=Supervisor">Operations · sample</a>
     <a href="/workspace/?view=Policies%20%26%20evaluations">Policies · sample</a>
+    <a href="/workspace/?view=Security">Security · sample</a>
     <a href="/capabilities/" aria-current={current === "capabilities" ? "page" : undefined}>Capabilities</a>
     <a href="/workspace/">Workspace preview →</a><a href="/">Exit demo</a>
   </aside>;

@@ -47,6 +47,7 @@ const navigation: { title: string; items: View[] }[] = [
       "Agent monitor",
       "Policies & evaluations",
       "Supervisor",
+      "Security",
     ],
   },
 ];
@@ -301,7 +302,7 @@ export default function Workspace() {
   const [draftDue, setDraftDue] = useState("");
   useEffect(() => {
     const target = new URLSearchParams(window.location.search).get("view");
-    const allowed: View[] = ["Cases", "Documents", "Approvals", "Supervisor", "Policies & evaluations"];
+    const allowed: View[] = ["Dashboard", "Cases", "Documents", "Approvals", "Risk detection", "Transactions", "Investigation assistant", "Bilingual evidence", "Evidence provenance", "Review comparison", "AI evaluation lab", "AI security testing", "Release controls", "Agent monitor", "Policies & evaluations", "Supervisor", "Security"];
     if (target && allowed.includes(target as View)) setView(target as View);
   }, []);
   useEffect(() => {
