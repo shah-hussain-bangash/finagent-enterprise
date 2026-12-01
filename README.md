@@ -51,6 +51,36 @@ The updated portal shows the investigation entry points and current development 
 
 The workspace preview shows sample investigation and oversight tools.
 
+
+## Capability development roadmap
+
+![FinAgent roadmap depicting 20 capability areas](docs/07-case-study/images/finagent-20-capabilities-roadmap.png)
+
+The image is an illustrative roadmap, not a claim that these capabilities are complete or production-ready. Existing, partially implemented and planned work are included. The live Render site is a synthetic preview.
+
+| # | Capability area | Remaining work |
+|---|---|---|
+| 01 | Portal experience | Complete consistent screens, accessibility and realistic-volume checks. |
+| 02 | Alert intake | Connect approved alert sources and complete intake recovery. |
+| 03 | Case queue and assignment | Complete assignment and workload workflows and validate at scale. |
+| 04 | Investigation workflow | Complete analyst, reviewer and supervisor journeys, rework and recovery. |
+| 05 | Customer context | Connect approved customer and ownership sources and validate freshness. |
+| 06 | Transactions | Connect approved sources and handle large volumes, reversals and duplicates. |
+| 07 | Risk analysis | Complete rule governance and validate against approved data sources. |
+| 08 | Evidence management | Complete source coverage, provenance, conflicts and report links. |
+| 09 | Documents and provenance | Complete approved scanning, storage and lifecycle controls. |
+| 10 | AI and bilingual evidence | Connect authorized assistant, citations and bilingual workflows. |
+| 11 | Reports | Complete report versioning journeys, recovery and acceptance. |
+| 12 | Independent review | Complete reviewer journeys and institution-approved review rules. |
+| 13 | Escalations and notifications | Complete ownership, service-level rules and notification delivery. |
+| 14 | Supervisor and operations | Complete supervisor workflows and operational acceptance. |
+| 15 | Identity and access | Validate identity providers, permissions and multi-factor controls. |
+| 16 | Audit and governance | Complete retention, legal holds and institutional governance. |
+| 17 | AI evaluation and release | Complete datasets, monitoring, release decisions and rollback. |
+| 18 | Integrations and data | Implement and validate approved adapters, data contracts and controls. |
+| 19 | Security and resilience | Complete independent assessment, monitoring, backup and recovery. |
+| 20 | Testing and acceptance | Complete end-to-end, accessibility, performance and recovery checks and institutional approval. |
+
 ## Business problem
 
 An investigation can require analysts to reconcile an alert with customer information, transactions, document versions, policy and prior decisions. Missing information, stale records, inconsistent sources, and unclear AI claims can make review slower and harder to explain. A useful system must help the analyst find and assess evidence while preserving access boundaries, source context and human accountability.
