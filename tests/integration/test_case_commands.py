@@ -21,6 +21,25 @@ pytestmark = pytest.mark.integration
 SUP = subject("a", "supervisor1")
 
 
+def test_status_filter_confirms_applied_scope(client, token) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    status = client.get(f"/api/v1/cases/{case_id}", headers=token(analyst)).json()["status"]
+    matching = client.get("/api/v1/cases", params={"status": status}, headers=token(analyst))
+    assert matching.status_code == 200, matching.text
+    assert matching.json()["applied_filters"]["status"] == status
+    assert case_id in [item["case_id"] for item in matching.json()["items"]]
+    other = client.get("/api/v1/cases", params={"status": "CANCELLED"}, headers=token(analyst))
+    assert other.status_code == 200, other.text
+    assert other.json()["applied_filters"]["status"] == "CANCELLED"
+    assert case_id not in [item["case_id"] for item in other.json()["items"]]
+    foreign = client.get(
+        "/api/v1/cases", params={"status": status}, headers=token(subject("b", "supervisor1"))
+    )
+    assert foreign.status_code == 200
+    assert case_id not in [item["case_id"] for item in foreign.json()["items"]]
+
+
 def test_alert_type_filter_is_scoped_and_validated(client, token) -> None:  # type: ignore[no-untyped-def]
     case_id = ingest(client, token)["case_id"]
     analyst = assigned_analyst(client, token, case_id)

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
-function page(calls, result = () => ({ items: [], next_cursor: null })) {
+function page(calls, result = (status) => ({ items: [], next_cursor: null, applied_filters: { status } })) {
   const labels = { RECEIVED: "Received", ASSIGNED: "Assigned", INVESTIGATING: "Investigating", BLOCKED: "Blocked", AWAITING_REVIEW: "Awaiting review", REWORK: "Rework", APPROVED: "Approved", FINALIZING: "Finalizing - external update pending", COMPLETED: "Completed", CANCELLED: "Cancelled" };
   const mocks = {
     "next/link": { __esModule: true, default: ({ href, children }) => React.createElement("a", { href }, children) },
@@ -46,9 +46,10 @@ test("navigates two full synthetic case pages without losing the status filter",
     created_at: null, updated_at: null,
   });
   const pageSize = 50;
-  const queue = page(calls, (_status, cursor) => ({
+  const queue = page(calls, (status, cursor) => ({
     items: Array.from({ length: pageSize }, (_, index) => row(index + (cursor ? pageSize : 0))),
     next_cursor: cursor ? null : "next /+",
+    applied_filters: { status },
   }));
   const first = renderToStaticMarkup(await queue({ searchParams: Promise.resolve({ status: "INVESTIGATING" }) }));
   assert.equal((first.match(/alert-\d+/g) ?? []).length, pageSize);
@@ -61,6 +62,13 @@ test("navigates two full synthetic case pages without losing the status filter",
   assert.match(second, /alert-99/);
   assert.ok(second.includes('href="/cases?status=INVESTIGATING"'));
   assert.deepEqual(calls, [["INVESTIGATING", undefined, "/cases?status=INVESTIGATING", undefined, undefined, undefined], ["INVESTIGATING", "next /+", "/cases?status=INVESTIGATING", undefined, undefined, undefined]]);
+});
+
+test("case status filter rejects a response without service confirmation", async () => {
+  const unconfirmed = page([], () => ({ items: [{ case_id: "12345678-example", source_alert_id: "unexpected" }], next_cursor: null }));
+  const html = renderToStaticMarkup(await unconfirmed({ searchParams: Promise.resolve({ status: "COMPLETED" }) }));
+  assert.ok(html.includes("selected filter is unavailable"));
+  assert.ok(!html.includes("unexpected"));
 });
 
 test("direct assignment filter is confirmed by the service and preserved across pages", async () => {

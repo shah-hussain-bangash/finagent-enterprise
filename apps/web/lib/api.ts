@@ -127,5 +127,5 @@ export function listCases(status?: CaseStatus, cursor?: string, returnTo?: strin
   if (alertType) q.set("alert_type", alertType);
   if (cursor) q.set("cursor", cursor);
   const qs = q.toString();
-  return api<{ items: CaseSummary[]; next_cursor: string | null; applied_filters?: { priority?: string | null; case_ref?: string | null; assigned_to_me?: boolean; alert_type?: string | null } }>(`/api/v1/cases${qs ? "?" + qs : ""}`, { returnTo });
+  return api<{ items: CaseSummary[]; next_cursor: string | null; applied_filters?: { status?: string | null; priority?: string | null; case_ref?: string | null; assigned_to_me?: boolean; alert_type?: string | null } }>(`/api/v1/cases${qs ? "?" + qs : ""}`, { returnTo });
 }

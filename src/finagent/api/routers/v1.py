@@ -141,8 +141,15 @@ def get_cases(
             alert_type=alert_type,
             cursor=cursor,
         )
-    if priority is not None or case_ref is not None or assigned_to_me or alert_type is not None:
+    if (
+        status is not None
+        or priority is not None
+        or case_ref is not None
+        or assigned_to_me
+        or alert_type is not None
+    ):
         result["applied_filters"] = {
+            "status": status,
             "priority": priority,
             "case_ref": case_ref,
             "assigned_to_me": assigned_to_me,

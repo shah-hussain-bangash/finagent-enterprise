@@ -47,7 +47,7 @@ test("alert type filter is confirmed by the service and preserved across pages",
   assert.ok(!unsupported.includes("No case-linked alerts are available"));
 });
 test("priority filter is confirmed by the service and preserved with other filters", async () => {
-  const html = renderToStaticMarkup(await page({items: [], next_cursor: "next", applied_filters: {alert_type: "TM_STRUCTURING", priority: "HIGH"}}, [])({searchParams: Promise.resolve({alert_type: "TM_STRUCTURING", status: "ASSIGNED", priority: "HIGH"})}));
+  const html = renderToStaticMarkup(await page({items: [], next_cursor: "next", applied_filters: {alert_type: "TM_STRUCTURING", status: "ASSIGNED", priority: "HIGH"}}, [])({searchParams: Promise.resolve({alert_type: "TM_STRUCTURING", status: "ASSIGNED", priority: "HIGH"})}));
   assert.ok(html.includes('href="/alerts/inbox?alert_type=TM_STRUCTURING&amp;status=ASSIGNED&amp;priority=HIGH&amp;cursor=next"'));
   const unsupported = renderToStaticMarkup(await page({items: [], next_cursor: null, applied_filters: {}}, [])({searchParams: Promise.resolve({priority: "HIGH"})}));
   assert.ok(unsupported.includes("selected filter is unavailable"));
@@ -76,9 +76,11 @@ test("invalid alert types do not query the service", async () => {
 });
 
 test("case status and alert type remain together during paging", async () => {
-  const html = renderToStaticMarkup(await page({items: [], next_cursor: "next", applied_filters: {alert_type: "TM_STRUCTURING"}}, [])({searchParams: Promise.resolve({alert_type: "TM_STRUCTURING", status: "ASSIGNED"})}));
+  const html = renderToStaticMarkup(await page({items: [], next_cursor: "next", applied_filters: {alert_type: "TM_STRUCTURING", status: "ASSIGNED"}}, [])({searchParams: Promise.resolve({alert_type: "TM_STRUCTURING", status: "ASSIGNED"})}));
   assert.ok(html.includes('value="ASSIGNED" selected=""'));
   assert.ok(html.includes('href="/alerts/inbox?alert_type=TM_STRUCTURING&amp;status=ASSIGNED&amp;cursor=next"'));
+  const unsupported = renderToStaticMarkup(await page({items: [], next_cursor: null, applied_filters: {}}, [])({searchParams: Promise.resolve({status: "ASSIGNED"})}));
+  assert.ok(unsupported.includes("selected filter is unavailable"));
   const calls = [];
   const invalid = renderToStaticMarkup(await page({items: [], next_cursor: null}, calls)({searchParams: Promise.resolve({status: "UNKNOWN"})}));
   assert.deepEqual(calls, ["session"]);

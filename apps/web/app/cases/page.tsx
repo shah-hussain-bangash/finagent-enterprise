@@ -26,7 +26,7 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
   if (!invalidFilters) {
     try {
       page = await listCases(status, sp.cursor, returnTo, priority, caseRef, assignedToMe || undefined);
-      if ((priority && page.applied_filters?.priority !== priority) || (caseRef && page.applied_filters?.case_ref !== caseRef) || (assignedToMe && page.applied_filters?.assigned_to_me !== true)) {
+      if ((status && page.applied_filters?.status !== status) || (priority && page.applied_filters?.priority !== priority) || (caseRef && page.applied_filters?.case_ref !== caseRef) || (assignedToMe && page.applied_filters?.assigned_to_me !== true)) {
         filterUnavailable = true;
         page = null;
       }

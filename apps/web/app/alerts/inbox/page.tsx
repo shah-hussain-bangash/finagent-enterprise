@@ -28,7 +28,7 @@ export default async function AlertInbox({ searchParams }: { searchParams: Promi
   let filterUnavailable = false;
   try {
     if (validType && validStatus && validPriority && validAssigned) page = await listCases(status, cursor, returnTo, priority, undefined, assignedToMe || undefined, alertType);
-    if (page && ((alertType && page.applied_filters?.alert_type !== alertType) || (priority && page.applied_filters?.priority !== priority) || (assignedToMe && page.applied_filters?.assigned_to_me !== true))) { page = null; filterUnavailable = true; }
+    if (page && ((status && page.applied_filters?.status !== status) || (alertType && page.applied_filters?.alert_type !== alertType) || (priority && page.applied_filters?.priority !== priority) || (assignedToMe && page.applied_filters?.assigned_to_me !== true))) { page = null; filterUnavailable = true; }
   } catch (e) {
     if (!(e instanceof ApiRequestError)) throw e;
     error = e;
