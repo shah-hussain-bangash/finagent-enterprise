@@ -195,6 +195,9 @@ def test_analyst_saves_and_finds_case_note_in_real_portal(stack, client, token):
             page.get_by_role("button", name="Search notes").click()
             expect(page.get_by_text("1 matching notes.")).to_be_visible()
             expect(page.get_by_role("link", name="Open note in history")).to_be_visible()
+            page.get_by_label("Search note text").fill("different query")
+            expect(page.get_by_text("1 matching notes.")).to_have_count(0)
+            expect(page.get_by_role("link", name="Open note in history")).to_have_count(0)
         finally:
             browser.close()
 
