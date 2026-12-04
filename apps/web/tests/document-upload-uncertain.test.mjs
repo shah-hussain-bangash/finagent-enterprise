@@ -17,6 +17,7 @@ function loadPage() {
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => null, Flash: () => null, Tabs: () => null, When: () => null },
     "@/lib/session": { requireSession: async () => {} },
     "@/lib/case-return": { safeCaseQueue: (value) => value === "/alerts/inbox?status=ASSIGNED" ? value : null },
+    "@/lib/document-upload-return": { documentUploadReturn: (caseId, back) => back ?? `/cases/${caseId}/documents` },
     "@/lib/api": { load: async () => ({ data: { items: [{ document_id: "doc-1", title: "Synthetic document", current_version_no: 1 }], can_upload: true, applied_pagination: { offset: 0, limit: 50 }, next_offset: null }, error: null }) },
   };
   mocks["@/components/UploadDocumentForm"] = loadComponent("UploadDocumentForm", mocks);

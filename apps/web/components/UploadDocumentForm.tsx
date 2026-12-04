@@ -3,21 +3,25 @@
 import { useState } from "react";
 import { uploadDocument } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { documentUploadReturn } from "@/lib/document-upload-return";
 
-export function UploadDocumentForm({caseId, requestKey}: {caseId: string; requestKey: string}) {
+export function UploadDocumentForm({caseId, requestKey, returnPath}: {caseId: string; requestKey: string; returnPath?: string}) {
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
-  const path = `/cases/${caseId}/documents`;
+  const path = documentUploadReturn(caseId, returnPath);
+  function withNotice(kind: "ok" | "error", message: string) {
+    return documentUploadReturn(caseId, returnPath, {kind, message});
+  }
   function requireReload(message: string) {
     setUncertain(true);
     setError(message);
     const warning = "CONNECTION_ERROR: The outcome may be unknown; check the record before trying again.";
-    window.location.assign(`${path}?error=${encodeURIComponent(warning)}`);
+    window.location.assign(withNotice("error", warning));
   }
   async function submit(form: FormData) {
     try {
       const result = await uploadDocument(form);
-      if (result.ok) window.location.assign(`${path}?ok=${encodeURIComponent(result.message)}`);
+      if (result.ok) window.location.assign(withNotice("ok", result.message));
       else if (result.uncertain) requireReload(result.message);
       else setError(result.message);
     } catch {

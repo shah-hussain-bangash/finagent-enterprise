@@ -3,7 +3,7 @@
 import re
 import socket
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import pytest
 
@@ -344,7 +344,9 @@ def test_document_upload_gateway_error_requires_reload(  # type: ignore[no-untyp
         try:
             page = browser.new_page()
             sign_in(page, stack["web"], analyst)
-            page.goto(f"{stack['web']}/cases/{case_id}/documents")
+            inbox = "/alerts/inbox?status=ASSIGNED"
+            documents_path = f"/cases/{case_id}/documents?{urlencode({'queue': inbox})}"
+            page.goto(f"{stack['web']}{documents_path}")
             page.locator('input[name="file"]').set_input_files(
                 {
                     "name": "synthetic-evidence.csv",
@@ -363,7 +365,9 @@ def test_document_upload_gateway_error_requires_reload(  # type: ignore[no-untyp
             documents = client.get(f"/api/v1/cases/{case_id}/documents", headers=token(analyst))
             assert documents.status_code == 200
             assert sum(d["title"] == "synthetic-evidence.csv" for d in documents.json()["items"]) == 1
-            page.get_by_role("link", name="Reload documents").click()
+            reload_link = page.get_by_role("link", name="Reload documents")
+            expect(reload_link).to_have_attribute("href", documents_path)
+            reload_link.click()
             expect(page.get_by_text("synthetic-evidence.csv", exact=False).first).to_be_visible()
         finally:
             browser.close()

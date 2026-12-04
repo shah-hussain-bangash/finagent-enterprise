@@ -57,10 +57,10 @@ export default async function Documents({ params, searchParams }: {
         {(sp.status || sp.document_type || offset > 0) && <Link href={`/cases/${id}/documents${queue ? `?${new URLSearchParams({queue})}` : ""}`}>Clear filters</Link>}
       </form>
       {invalidFilter && <p role="alert">A requested filter is invalid. Choose a valid option or clear the filters.</p>}
-      {uncertainAction && <p className="warn" role="status">Check the recorded documents before another action. <a href={`/cases/${id}/documents`}>Reload documents</a></p>}
+      {uncertainAction && <p className="warn" role="status">Check the recorded documents before another action. <a href={returnPath}>Reload documents</a></p>}
       {!uncertainAction && data?.can_upload && (data.upload_requires_mfa
         ? <p className="warn">Additional authentication is required to upload documents. <Link href="/security">Open account security</Link></p>
-        : <UploadDocumentForm caseId={id} requestKey={randomUUID()} />)}
+        : <UploadDocumentForm caseId={id} requestKey={randomUUID()} returnPath={returnPath} />)}
       {data && data.can_upload === false && <p className="muted">Document upload is unavailable for your account or the current case state.</p>}
       {data && data.can_upload === undefined && <p className="muted">Document upload is unavailable until the connected service provides the required access information.</p>}
       {error ? <ErrorState error={error} what="Documents" /> : null}
