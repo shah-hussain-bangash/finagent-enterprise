@@ -77,6 +77,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
         "report_withdrawal_gateway_error",
         "expired_case_evidence_read",
         "report_edit_auth_expired",
+        "case_note_auth_expired",
     }:
         from tests.browser.lost_response_proxy import LostResponseProxy
 
@@ -92,6 +93,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
             drop_report_withdrawal=request.param == "report_withdrawal_gateway_error",
             expire_case_evidence_read=request.param == "expired_case_evidence_read",
             reject_report_edit_auth=request.param == "report_edit_auth_expired",
+            reject_case_note_auth=request.param == "case_note_auth_expired",
             gateway_error=request.param
             in {
                 "case_update_gateway_error",

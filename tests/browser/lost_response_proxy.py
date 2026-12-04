@@ -23,6 +23,7 @@ class LostResponseProxy:
         drop_report_withdrawal: bool = False,
         expire_case_evidence_read: bool = False,
         reject_report_edit_auth: bool = False,
+        reject_case_note_auth: bool = False,
         gateway_error: bool = False,
     ) -> None:
         self.upstream = upstream
@@ -36,6 +37,7 @@ class LostResponseProxy:
         self.drop_report_withdrawal = drop_report_withdrawal
         self.expire_case_evidence_read = expire_case_evidence_read
         self.reject_report_edit_auth = reject_report_edit_auth
+        self.reject_case_note_auth = reject_case_note_auth
         self.rejected_auth = 0
         self.gateway_error = gateway_error
         self.dropped_statuses: list[int] = []
@@ -56,10 +58,12 @@ class LostResponseProxy:
                 headers["Accept-Encoding"] = "identity"
                 path = urlsplit(self.path).path
                 if (
-                    outer.reject_report_edit_auth
+                    (
+                        (outer.reject_report_edit_auth and path.endswith("/reports/edits"))
+                        or (outer.reject_case_note_auth and path.endswith("/notes"))
+                    )
                     and self.command == "POST"
                     and path.startswith("/api/v1/cases/")
-                    and path.endswith("/reports/edits")
                 ):
                     outer.rejected_auth += 1
                     self.send_response(401)

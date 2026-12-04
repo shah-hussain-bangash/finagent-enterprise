@@ -363,15 +363,15 @@ export async function previewCaseNoteRetention(): Promise<{error?: string; reaso
   }
 }
 
-export async function addCaseNote(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
+export async function addCaseNote(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean; sessionExpired?: boolean}> {
   const caseId = str(form, "case_id");
   try {
     const followUpTo = str(form, "follow_up_to");
-    await api(`/api/v1/cases/${caseId}/notes`, { json: { note_id: str(form, "note_id"), body: str(form, "body"), ...(followUpTo ? {follow_up_to: followUpTo} : {}) } });
+    await api(`/api/v1/cases/${caseId}/notes`, { json: { note_id: str(form, "note_id"), body: str(form, "body"), ...(followUpTo ? {follow_up_to: followUpTo} : {}) }, preserveAuthError: true });
     return {ok: true, message: "Note recorded. Refresh the case to see it."};
   } catch (e) {
     if (!(e instanceof ApiRequestError)) throw e;
-    return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR"};
+    return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR", sessionExpired: e.code === "SESSION_EXPIRED"};
   }
 }
 
