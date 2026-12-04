@@ -246,22 +246,26 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
             sections = page.get_by_role("navigation", name="Case sections")
             sections.get_by_role("link", name="Evidence", exact=True).click()
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/evidence?{urlencode({'queue': inbox})}")
+            expect(page.get_by_role("heading", name="Evidence", exact=True)).to_be_visible()
             page.get_by_role("link", name="Case overview", exact=False).first.click()
             expect(page).to_have_url(f"{stack['web']}{case_path}")
             page.get_by_role("navigation", name="Case sections").get_by_role("link", name="Audit").click()
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/audit?{urlencode({'queue': inbox})}")
+            expect(page.get_by_role("heading", name="Case audit history")).to_be_visible()
             page.get_by_role("link", name="Case overview", exact=False).first.click()
             expect(page).to_have_url(f"{stack['web']}{case_path}")
             page.get_by_role("navigation", name="Case sections").get_by_role(
                 "link", name="Agent findings"
             ).click()
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/agents?{urlencode({'queue': inbox})}")
+            expect(page.get_by_role("heading", name="Agent findings", exact=True)).to_be_visible()
             page.get_by_role("link", name="Case overview", exact=False).first.click()
             expect(page).to_have_url(f"{stack['web']}{case_path}")
             page.get_by_role("navigation", name="Case sections").get_by_role(
                 "link", name="Report", exact=True
             ).click()
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/report?{urlencode({'queue': inbox})}")
+            expect(page.get_by_role("heading", name="Investigation report")).to_be_visible()
             page.get_by_role("link", name="Case overview", exact=False).first.click()
             expect(page).to_have_url(f"{stack['web']}{case_path}")
             back = page.get_by_role("link", name="Back to alert inbox")
