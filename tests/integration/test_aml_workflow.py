@@ -259,12 +259,17 @@ def test_finalization_rejects_a_removed_snapshot_source(env: Env) -> None:
     assert approval["status"] == "INVALIDATED"
     assert ok(env.client.get(f"/api/v1/cases/{case_id}", headers=env.token(analyst)))["status"] == "REWORK"
     with transaction(session_factory(env.db)) as session:
-        assert session.scalar(
-            select(func.count()).select_from(ExternalOperation).where(
-                ExternalOperation.case_id == uuid.UUID(case_id),
-                ExternalOperation.operation_type == "CASE_STATUS_UPDATE",
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ExternalOperation)
+                .where(
+                    ExternalOperation.case_id == uuid.UUID(case_id),
+                    ExternalOperation.operation_type == "CASE_STATUS_UPDATE",
+                )
             )
-        ) == 0
+            == 0
+        )
 
 
 @pytest.mark.req("FR-028", "FR-015", "FR-031")
@@ -296,9 +301,10 @@ def test_submission_rejects_a_removed_snapshot_source(env: Env) -> None:
         and "REMOVED:SANCTIONS_SUMMARY" in problem["detail"]
         for problem in problems
     )
-    assert ok(env.client.get(f"/api/v1/cases/{case_id}/reports", headers=env.token(analyst)))["report"][
-        "status"
-    ] == "DRAFT"
+    assert (
+        ok(env.client.get(f"/api/v1/cases/{case_id}/reports", headers=env.token(analyst)))["report"]["status"]
+        == "DRAFT"
+    )
 
 
 @pytest.mark.req("FR-028", "FR-015", "FR-031")

@@ -33,10 +33,13 @@ def test_alert_type_filter_is_scoped_and_validated(client, token) -> None:  # ty
     other = client.get("/api/v1/cases", params={"alert_type": "UNMATCHED_TYPE"}, headers=token(analyst))
     assert other.status_code == 200, other.text
     assert case_id not in [item["case_id"] for item in other.json()["items"]]
-    foreign = client.get("/api/v1/cases", params={"alert_type": alert_type}, headers=token(subject("b", "supervisor1")))
+    foreign = client.get(
+        "/api/v1/cases", params={"alert_type": alert_type}, headers=token(subject("b", "supervisor1"))
+    )
     assert foreign.status_code == 200, foreign.text
     assert case_id not in [item["case_id"] for item in foreign.json()["items"]]
-    assert client.get("/api/v1/cases", params={"alert_type": "BAD!"}, headers=token(analyst)).status_code == 400
+    invalid = client.get("/api/v1/cases", params={"alert_type": "BAD!"}, headers=token(analyst))
+    assert invalid.status_code == 400
 
 
 def test_case_queue_direct_assignment_filter_preserves_scope(client, token) -> None:  # type: ignore[no-untyped-def]

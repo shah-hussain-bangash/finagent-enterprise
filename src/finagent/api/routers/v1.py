@@ -131,11 +131,23 @@ def get_cases(
     page = min(limit or settings.page_size_default, settings.page_size_max)
     with transaction(factory) as session:
         result = case_queries.list_cases(
-            session, ctx, limit=page, status=status, priority=priority, case_ref=case_ref,
-            assigned_to_me=assigned_to_me, alert_type=alert_type, cursor=cursor
+            session,
+            ctx,
+            limit=page,
+            status=status,
+            priority=priority,
+            case_ref=case_ref,
+            assigned_to_me=assigned_to_me,
+            alert_type=alert_type,
+            cursor=cursor,
         )
     if priority is not None or case_ref is not None or assigned_to_me or alert_type is not None:
-        result["applied_filters"] = {"priority": priority, "case_ref": case_ref, "assigned_to_me": assigned_to_me, "alert_type": alert_type}
+        result["applied_filters"] = {
+            "priority": priority,
+            "case_ref": case_ref,
+            "assigned_to_me": assigned_to_me,
+            "alert_type": alert_type,
+        }
     return result
 
 
