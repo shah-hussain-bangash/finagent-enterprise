@@ -10,6 +10,7 @@ const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
 
 export default async function AlertInbox({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { cursor, alert_type: rawType, status: rawStatus, priority: rawPriority, assigned_to_me: rawAssigned } = await searchParams;
+  const ambiguousFilters = [cursor, rawType, rawStatus, rawPriority, rawAssigned].some(Array.isArray);
   const enteredType = typeof rawType === "string" ? rawType.trim().toUpperCase() : "";
   const validType = !enteredType || /^[A-Z0-9_]{1,64}$/.test(enteredType);
   const alertType = validType && enteredType ? enteredType : undefined;
@@ -27,7 +28,7 @@ export default async function AlertInbox({ searchParams }: { searchParams: Promi
   let error: ApiRequestError | null = null;
   let filterUnavailable = false;
   try {
-    if (validType && validStatus && validPriority && validAssigned) page = await listCases(status, cursor, returnTo, priority, undefined, assignedToMe || undefined, alertType);
+    if (!ambiguousFilters && validType && validStatus && validPriority && validAssigned) page = await listCases(status, cursor, returnTo, priority, undefined, assignedToMe || undefined, alertType);
     if (page && ((status && page.applied_filters?.status !== status) || (alertType && page.applied_filters?.alert_type !== alertType) || (priority && page.applied_filters?.priority !== priority) || (assignedToMe && page.applied_filters?.assigned_to_me !== true))) { page = null; filterUnavailable = true; }
   } catch (e) {
     if (!(e instanceof ApiRequestError)) throw e;
@@ -49,8 +50,9 @@ export default async function AlertInbox({ searchParams }: { searchParams: Promi
       <label><input type="checkbox" name="assigned_to_me" value="true" defaultChecked={assignedToMe} /> Assigned directly to me</label>
       <span className="case-ref-help">Shows active assignments to your account; delegated assignments are excluded.</span>
       <button type="submit">Filter alerts</button>
-      {(enteredType || rawStatus || rawPriority || rawAssigned) && <Link href="/alerts/inbox">Clear filters</Link>}
+      {(enteredType || rawStatus || rawPriority || rawAssigned || ambiguousFilters) && <Link href="/alerts/inbox">Clear filters</Link>}
     </form>
+    {ambiguousFilters && <p role="alert">A filter was provided more than once. Clear the filters and choose each value once. No results are shown.</p>}
     {!validType && <p role="alert">Use letters, numbers and underscores for the alert type. No results are shown until the filter is corrected or cleared.</p>}
     {!validStatus && <p role="alert">The selected case status is invalid. No results are shown until the filter is corrected or cleared.</p>}
     {!validPriority && <p role="alert">The selected case priority is invalid. No results are shown until the filter is corrected or cleared.</p>}

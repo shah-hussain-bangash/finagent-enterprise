@@ -10,12 +10,13 @@ const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"];
 
 export default async function Cases({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const sp = await searchParams;
+  const ambiguousFilters = [sp.status, sp.priority, sp.case_ref, sp.assigned_to_me, sp.cursor].some(Array.isArray);
   const status = STATUSES.includes(sp.status as CaseStatus) ? (sp.status as CaseStatus) : undefined;
   const priority = sp.priority && PRIORITIES.includes(sp.priority) ? sp.priority : undefined;
   const caseRefInput = typeof sp.case_ref === "string" ? sp.case_ref.trim() : "";
   const caseRef = /^[0-9a-f]{8}$/i.test(caseRefInput) ? caseRefInput.toLowerCase() : undefined;
   const assignedToMe = sp.assigned_to_me === "true";
-  const invalidFilters = Boolean((sp.status && !status) || (sp.priority && !priority) || (caseRefInput && !caseRef) || (sp.assigned_to_me && !assignedToMe));
+  const invalidFilters = Boolean(ambiguousFilters || (sp.status && !status) || (sp.priority && !priority) || (caseRefInput && !caseRef) || (sp.assigned_to_me && !assignedToMe));
   const returnQuery = new URLSearchParams({ ...(status ? { status } : {}), ...(priority ? { priority } : {}), ...(caseRef ? { case_ref: caseRef } : {}), ...(assignedToMe ? { assigned_to_me: "true" } : {}) });
   // Cursors are intentionally omitted: a restored queue starts at the first page.
   const returnTo = `/cases${returnQuery.size ? `?${returnQuery}` : ""}`;
@@ -58,8 +59,9 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
         <label><input type="checkbox" name="assigned_to_me" value="true" defaultChecked={assignedToMe} /> Assigned directly to me</label>
         <span className="case-ref-help">Shows active assignments to your account; delegated assignments are excluded.</span>
         <button type="submit">Filter</button>
-        {(sp.status || sp.priority || caseRefInput || sp.assigned_to_me) && <Link href="/cases">Clear filters</Link>}
+        {(sp.status || sp.priority || caseRefInput || sp.assigned_to_me || ambiguousFilters) && <Link href="/cases">Clear filters</Link>}
       </form>
+      {ambiguousFilters && <p role="alert">A filter was provided more than once. Clear the filters and choose each value once. No results are shown.</p>}
       {sp.status && !status && <p role="alert">The requested status was not recognized. Choose a status or clear the filters.</p>}
       {sp.priority && !priority && <p role="alert">The requested priority was not recognized. Choose a priority or clear the filters.</p>}
       {sp.assigned_to_me && !assignedToMe && <p role="alert">The assignment filter was not recognized. Clear the filters and try again.</p>}

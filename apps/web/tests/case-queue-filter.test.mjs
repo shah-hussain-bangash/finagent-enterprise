@@ -81,3 +81,13 @@ test("direct assignment filter is confirmed by the service and preserved across 
   const unavailable = renderToStaticMarkup(await page([], () => ({items: [], next_cursor: null}))({ searchParams: Promise.resolve({ assigned_to_me: "true" }) }));
   assert.ok(unavailable.includes("selected filter is unavailable"));
 });
+
+test("repeated queue filters never fall back to an unfiltered case list", async () => {
+  for (const key of ["case_ref", "status", "priority", "assigned_to_me", "cursor"]) {
+    const calls = [];
+    const html = renderToStaticMarkup(await page(calls)({ searchParams: Promise.resolve({ [key]: ["one", "two"] }) }));
+    assert.deepEqual(calls, []);
+    assert.ok(html.includes("provided more than once"));
+    assert.ok(html.includes('href="/cases"'));
+  }
+});

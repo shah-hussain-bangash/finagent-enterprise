@@ -86,3 +86,13 @@ test("case status and alert type remain together during paging", async () => {
   assert.deepEqual(calls, ["session"]);
   assert.ok(invalid.includes("selected case status is invalid"));
 });
+
+test("repeated inbox filters never fall back to an unfiltered alert list", async () => {
+  for (const key of ["alert_type", "status", "priority", "assigned_to_me", "cursor"]) {
+    const calls = [];
+    const html = renderToStaticMarkup(await page({ items: [], next_cursor: null }, calls)({ searchParams: Promise.resolve({ [key]: ["one", "two"] }) }));
+    assert.deepEqual(calls, ["session"]);
+    assert.ok(html.includes("provided more than once"));
+    assert.ok(html.includes('href="/alerts/inbox"'));
+  }
+});
