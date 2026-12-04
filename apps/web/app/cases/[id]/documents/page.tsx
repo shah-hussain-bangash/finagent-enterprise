@@ -5,6 +5,7 @@ import { UploadDocumentForm } from "@/components/UploadDocumentForm";
 import { Empty, ErrorState, Flash, Tabs, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { safeCaseQueue } from "@/lib/case-return";
 
 interface Doc {
   document_id: string; document_type: string; title: string; source: string; current_version_no: number;
@@ -19,13 +20,14 @@ export default async function Documents({ params, searchParams }: {
 }) {
   const { id } = await params;
   const sp = await searchParams;
+  const queue = safeCaseQueue(sp.queue);
   const validOffset = sp.offset === undefined || /^(0|[1-9][0-9]{0,5}|1000000)$/.test(sp.offset);
   const offset = validOffset && sp.offset ? Number(sp.offset) : 0;
   const status = sp.status && STATUSES.includes(sp.status) ? sp.status : undefined;
   const documentType = sp.document_type && TYPES.includes(sp.document_type) ? sp.document_type : undefined;
   const invalidFilter = Boolean((sp.status && !status) || (sp.document_type && !documentType));
   const pagePath = (position: number) => {
-    const params = new URLSearchParams({ ...(status ? {status} : {}), ...(documentType ? {document_type: documentType} : {}), ...(position ? {offset: String(position)} : {}) });
+    const params = new URLSearchParams({ ...(status ? {status} : {}), ...(documentType ? {document_type: documentType} : {}), ...(position ? {offset: String(position)} : {}), ...(queue ? {queue} : {}) });
     return `/cases/${id}/documents${params.size ? `?${params}` : ""}`;
   };
   const returnPath = pagePath(offset);
@@ -40,18 +42,19 @@ export default async function Documents({ params, searchParams }: {
     && (!documentType || data.applied_filters?.document_type === documentType);
   return (
     <section className="case-journey" aria-labelledby="h">
-      <CasePageHeading caseId={id} title="Documents" description="Review documents and their processing status for this case." />
-      <Tabs caseId={id} active="/documents" />
+      <CasePageHeading caseId={id} title="Documents" description="Review documents and their processing status for this case." queue={queue} />
+      <Tabs caseId={id} active="/documents" queue={queue} />
       <p><Link href={`/workspace/recorded-provenance?${new URLSearchParams({ case: id })}`}>View recorded document provenance →</Link></p>
       <Flash ok={sp.ok} error={sp.error} />
       {!validOffset && <p role="alert">The requested page was invalid. Showing the first page.</p>}
       <form method="get" className="panel case-queue-filter">
+        {queue && <input type="hidden" name="queue" value={queue} />}
         <label htmlFor="document-status">Processing status</label>
         <select id="document-status" name="status" defaultValue={status ?? ""}><option value="">All statuses</option>{STATUSES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select>
         <label htmlFor="document-type-filter">Document type</label>
         <select id="document-type-filter" name="document_type" defaultValue={documentType ?? ""}><option value="">All types</option>{TYPES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select>
         <button type="submit">Apply filters</button>
-        {(sp.status || sp.document_type || offset > 0) && <Link href={`/cases/${id}/documents`}>Clear filters</Link>}
+        {(sp.status || sp.document_type || offset > 0) && <Link href={`/cases/${id}/documents${queue ? `?${new URLSearchParams({queue})}` : ""}`}>Clear filters</Link>}
       </form>
       {invalidFilter && <p role="alert">A requested filter is invalid. Choose a valid option or clear the filters.</p>}
       {uncertainAction && <p className="warn" role="status">Check the recorded documents before another action. <a href={`/cases/${id}/documents`}>Reload documents</a></p>}

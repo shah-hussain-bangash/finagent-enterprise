@@ -16,6 +16,7 @@ function loadPage() {
     "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => null, Flash: () => null, Tabs: () => null, When: () => null },
     "@/lib/session": { requireSession: async () => {} },
+    "@/lib/case-return": { safeCaseQueue: (value) => value === "/alerts/inbox?status=ASSIGNED" ? value : null },
     "@/lib/api": { load: async () => ({ data: { items: [{ document_id: "doc-1", title: "Synthetic document", current_version_no: 1 }], can_upload: true, applied_pagination: { offset: 0, limit: 50 }, next_offset: null }, error: null }) },
   };
   mocks["@/components/UploadDocumentForm"] = loadComponent("UploadDocumentForm", mocks);
@@ -38,4 +39,9 @@ test("normal document view still offers upload", async () => {
   const html = renderToStaticMarkup(await loadPage()({ params: Promise.resolve({ id: "case-1" }), searchParams: Promise.resolve({}) }));
   assert.ok(html.includes('name="file"'));
   assert.ok(html.includes("Synthetic document"));
+});
+test("document list carries the inbox context through filtering and document links", async () => {
+  const html = renderToStaticMarkup(await loadPage()({ params: Promise.resolve({ id: "case-1" }), searchParams: Promise.resolve({ queue: "/alerts/inbox?status=ASSIGNED" }) }));
+  assert.ok(html.includes('type="hidden" name="queue" value="/alerts/inbox?status=ASSIGNED"'));
+  assert.ok(html.includes('queue%3D%252Falerts%252Finbox%253Fstatus%253DASSIGNED'));
 });

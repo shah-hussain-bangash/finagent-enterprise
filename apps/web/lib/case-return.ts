@@ -18,26 +18,29 @@ const QUEUE_PRIORITIES = new Set(["LOW", "NORMAL", "HIGH", "URGENT"]);
 const DOCUMENT_STATUSES = new Set(["RECEIVED", "QUARANTINED", "STORED", "PARSING", "PARSED", "OCR_UNAVAILABLE", "PARSE_FAILED"]);
 
 function safeDocumentListReturn(value: string): string | null {
-  if (value.length > 256) return null;
+  if (value.length > 600) return null;
   if (CASE_DOCUMENTS_BASE.test(value)) return value;
   const split = value.split("?");
   if (split.length !== 2 || !CASE_DOCUMENTS_BASE.test(split[0]!)) return null;
   const query = new URLSearchParams(split[1]);
   const keys = [...query.keys()];
-  if (!keys.length || keys.some((key) => !["offset", "status", "document_type"].includes(key) || query.getAll(key).length !== 1)) return null;
+  if (!keys.length || keys.some((key) => !["offset", "status", "document_type", "queue"].includes(key) || query.getAll(key).length !== 1)) return null;
   const offset = query.get("offset"), status = query.get("status"), type = query.get("document_type");
+  const queueValue = query.get("queue"), queue = queueValue === null ? null : safeCaseQueue(queueValue);
   if ((offset !== null && !/^(0|[1-9][0-9]{0,5}|1000000)$/.test(offset))
     || (status !== null && !DOCUMENT_STATUSES.has(status))
-    || (type !== null && !/^[A-Z0-9_]{1,48}$/.test(type))) return null;
+    || (type !== null && !/^[A-Z0-9_]{1,48}$/.test(type))
+    || (queueValue !== null && !queue)) return null;
   const safe = new URLSearchParams();
   if (status) safe.set("status", status);
   if (type) safe.set("document_type", type);
   if (offset && offset !== "0") safe.set("offset", offset);
+  if (queue) safe.set("queue", queue);
   return safe.size ? `${split[0]}?${safe}` : split[0]!;
 }
 
 function safeDocumentReviewReturn(value: string): string | null {
-  if (value.length > 700) return null;
+  if (value.length > 1200) return null;
   const split = value.split("?");
   if (split.length > 2 || !DOCUMENT_BASE.test(split[0]!)) return null;
   if (split.length === 1) return value;

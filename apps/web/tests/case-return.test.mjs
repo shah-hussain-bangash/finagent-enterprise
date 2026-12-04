@@ -110,6 +110,12 @@ test("document return paths preserve validated filters and reject unsafe nested 
   assert.equal(safeCaseReturn(list), list);
   const nested = `/documents/${id}?${new URLSearchParams({ fields_page: "2", returnTo: list })}`;
   assert.equal(safeCaseReturn(nested), nested);
+  const queue = "/alerts/inbox?status=ASSIGNED";
+  const scopedList = `/cases/${id}/documents?${new URLSearchParams({ status: "PARSED", queue })}`;
+  assert.equal(safeCaseReturn(scopedList), scopedList);
+  const scopedDocument = `/documents/${id}?${new URLSearchParams({ returnTo: scopedList })}`;
+  assert.equal(safeCaseReturn(scopedDocument), scopedDocument);
+  assert.equal(safeCaseReturn(`/cases/${id}/documents?${new URLSearchParams({ queue: "//example.com" })}`), null);
   for (const back of ["https://evil.example", "//evil.example", `/cases/${id}/documents?status=PARSED&next=evil`]) {
     assert.equal(safeCaseReturn(`/documents/${id}?${new URLSearchParams({ returnTo: back })}`), null);
   }
