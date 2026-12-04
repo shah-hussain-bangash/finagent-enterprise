@@ -63,7 +63,14 @@ def test_tenant_b_lists_and_filters_never_include_tenant_a(client, token, case_a
     for status in (None, "ASSIGNED"):
         params = {"status": status} if status else {}
         r = client.get("/api/v1/cases", params=params, headers=token("b.supervisor1@synthetic"))
-        assert r.status_code == 200 and r.json() == {"items": [], "next_cursor": None}
+        assert r.status_code == 200
+        body = r.json()
+        assert body["items"] == [] and body["next_cursor"] is None
+        if status:
+            assert body["applied_filters"]["status"] == status
+        else:
+            assert "applied_filters" not in body
+        assert case_a not in r.text and "AML-A-1" not in r.text
     own = client.get("/api/v1/cases", headers=token("a.supervisor1@synthetic")).json()["items"]
     assert [c["case_id"] for c in own] == [case_a]
 
