@@ -22,6 +22,8 @@ APPEND_ONLY_TABLES: tuple[str, ...] = ("audit_events",)
 # Immutable once written (P6+): reviewed content and decisions can only be superseded by NEW rows.
 # A trigger (migration 0005) rejects UPDATE/DELETE for every role; the grants are defence in depth.
 IMMUTABLE_TABLES: tuple[str, ...] = (
+    "case_notes",
+    "case_note_payloads",
     "evidence_snapshots",
     "evidence_snapshot_items",
     "document_extractions",

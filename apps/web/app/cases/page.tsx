@@ -14,8 +14,9 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
   const priority = sp.priority && PRIORITIES.includes(sp.priority) ? sp.priority : undefined;
   const caseRefInput = typeof sp.case_ref === "string" ? sp.case_ref.trim() : "";
   const caseRef = /^[0-9a-f]{8}$/i.test(caseRefInput) ? caseRefInput.toLowerCase() : undefined;
-  const invalidFilters = Boolean((sp.status && !status) || (sp.priority && !priority) || (caseRefInput && !caseRef));
-  const returnQuery = new URLSearchParams({ ...(status ? { status } : {}), ...(priority ? { priority } : {}), ...(caseRef ? { case_ref: caseRef } : {}) });
+  const assignedToMe = sp.assigned_to_me === "true";
+  const invalidFilters = Boolean((sp.status && !status) || (sp.priority && !priority) || (caseRefInput && !caseRef) || (sp.assigned_to_me && !assignedToMe));
+  const returnQuery = new URLSearchParams({ ...(status ? { status } : {}), ...(priority ? { priority } : {}), ...(caseRef ? { case_ref: caseRef } : {}), ...(assignedToMe ? { assigned_to_me: "true" } : {}) });
   // Cursors are intentionally omitted: a restored queue starts at the first page.
   const returnTo = `/cases${returnQuery.size ? `?${returnQuery}` : ""}`;
   await requireSession(returnTo);
@@ -24,8 +25,8 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
   let filterUnavailable = false;
   if (!invalidFilters) {
     try {
-      page = await listCases(status, sp.cursor, returnTo, priority, caseRef);
-      if ((priority && page.applied_filters?.priority !== priority) || (caseRef && page.applied_filters?.case_ref !== caseRef)) {
+      page = await listCases(status, sp.cursor, returnTo, priority, caseRef, assignedToMe || undefined);
+      if ((priority && page.applied_filters?.priority !== priority) || (caseRef && page.applied_filters?.case_ref !== caseRef) || (assignedToMe && page.applied_filters?.assigned_to_me !== true)) {
         filterUnavailable = true;
         page = null;
       }
@@ -54,11 +55,14 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
           <option value="">All priorities</option>
           {PRIORITIES.map((p) => <option key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</option>)}
         </select>
+        <label><input type="checkbox" name="assigned_to_me" value="true" defaultChecked={assignedToMe} /> Assigned directly to me</label>
+        <span className="case-ref-help">Shows active assignments to your account; delegated assignments are excluded.</span>
         <button type="submit">Filter</button>
-        {(sp.status || sp.priority || caseRefInput) && <Link href="/cases">Clear filters</Link>}
+        {(sp.status || sp.priority || caseRefInput || sp.assigned_to_me) && <Link href="/cases">Clear filters</Link>}
       </form>
       {sp.status && !status && <p role="alert">The requested status was not recognized. Choose a status or clear the filters.</p>}
       {sp.priority && !priority && <p role="alert">The requested priority was not recognized. Choose a priority or clear the filters.</p>}
+      {sp.assigned_to_me && !assignedToMe && <p role="alert">The assignment filter was not recognized. Clear the filters and try again.</p>}
       {caseRefInput && !caseRef && <p role="alert">Enter the first eight characters of the case ID using numbers 0–9 and letters A–F. No results are shown until the ID is corrected or cleared.</p>}
       {filterUnavailable && <p className="warn" role="alert">The selected filter is unavailable on the connected service. Clear the filters to view the case queue.</p>}
       {error ? <ErrorState error={error} what="Cases" /> : null}
@@ -84,9 +88,9 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
         </table></div>
       ) : null}
       {page?.next_cursor ? (
-        <p><Link href={`/cases?${new URLSearchParams({ ...(status ? { status } : {}), ...(priority ? { priority } : {}), ...(caseRef ? { case_ref: caseRef } : {}), cursor: page.next_cursor })}`}>Next page</Link></p>
+        <p><Link href={`/cases?${new URLSearchParams({ ...Object.fromEntries(returnQuery), cursor: page.next_cursor })}`}>Next page</Link></p>
       ) : null}
-      {sp.cursor && <p><Link href={`/cases${status || priority || caseRef ? `?${new URLSearchParams({ ...(status ? { status } : {}), ...(priority ? { priority } : {}), ...(caseRef ? { case_ref: caseRef } : {}) })}` : ""}`}>← First page</Link></p>}
+      {sp.cursor && <p><Link href={returnTo}>← First page</Link></p>}
     </section>
   );
 }

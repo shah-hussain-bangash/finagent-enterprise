@@ -36,11 +36,14 @@ export default async function EvidencePage({ params, searchParams }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { id } = await params;
-  await requireSession(`/cases/${id}/evidence`);
   const sp = await searchParams;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const requestedItem = typeof sp.item === "string" && uuid.test(sp.item) ? sp.item.toLowerCase() : null;
+  const returnPath = `/cases/${id}/evidence${requestedItem ? `?item=${requestedItem}` : ""}`;
+  await requireSession(returnPath);
   const uncertainAction = typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:");
-  const { data, error } = await load<Evidence>(`/api/v1/cases/${id}/evidence`, `/cases/${id}/evidence`);
-  const snaps = await load<{ items: Snapshot[] }>(`/api/v1/cases/${id}/snapshots`, `/cases/${id}/evidence`);
+  const { data, error } = await load<Evidence>(`/api/v1/cases/${id}/evidence`, returnPath);
+  const snaps = await load<{ items: Snapshot[] }>(`/api/v1/cases/${id}/snapshots`, returnPath);
   return (
     <section className="case-journey" aria-labelledby="h">
       <CasePageHeading caseId={id} title="Evidence" description="Inspect the sources and snapshots recorded for this investigation." />
@@ -71,20 +74,23 @@ export default async function EvidencePage({ params, searchParams }: {
               ) : null}
             </div>
           ))}
-          <h2>Current evidence</h2>
+          <h2 id="current-evidence">Current evidence</h2>
+          <p>{data.items.length} current evidence {data.items.length === 1 ? "record" : "records"} returned for this case.</p>
+          {sp.item && !requestedItem && <p role="alert" className="warn">The requested evidence reference is invalid.</p>}
+          {requestedItem && !data.items.some((item) => item.evidence_item_id.toLowerCase() === requestedItem) && <p role="alert" className="warn">This evidence item is no longer in the current case evidence or was not returned. Search again and review the current sources.</p>}
           {data.items.length === 0 ? <Empty>No current evidence was returned. This does not establish that evidence does not exist.</Empty> : (
             <div className="case-evidence-table" role="region" aria-label="Current evidence table" tabIndex={0}><table>
               <caption>Current evidence sources</caption>
               <thead><tr><th scope="col">Source</th><th scope="col">Version</th><th scope="col">Freshness / completeness</th><th scope="col">As of</th><th scope="col">Content</th></tr></thead>
               <tbody>
                 {data.items.map((i) => (
-                  <tr id={`evidence-${i.evidence_item_id}`} key={i.evidence_item_id}>
-                    <td>{i.source_type}<div className="muted">{i.source_ref} - {i.source_system}</div></td>
+                  <tr id={`evidence-${i.evidence_item_id.toLowerCase()}`} key={i.evidence_item_id}>
+                    <td>{i.evidence_item_id.toLowerCase() === requestedItem && <strong>Selected item<br /></strong>}{i.source_type}<div className="muted">{i.source_ref} - {i.source_system}</div></td>
                     <td>v{i.version_no}{i.change_reason ? <div className="muted">{i.change_reason}</div> : null}
                       <div className="muted">sha256 {i.content_hash.slice(0, 12)}</div></td>
                     <td>{i.freshness} / {i.completeness}</td>
                     <td><When iso={i.as_of} /></td>
-                    <td><details><summary>View content for {i.source_type} ({i.source_ref})</summary><Json value={i.content} /></details><DocumentEvidenceLink sourceType={i.source_type} content={i.content} /></td>
+                    <td><details open={i.evidence_item_id.toLowerCase() === requestedItem}><summary>View content for {i.source_type} ({i.source_ref})</summary><Json value={i.content} /></details><DocumentEvidenceLink sourceType={i.source_type} content={i.content} /></td>
                   </tr>
                 ))}
               </tbody>

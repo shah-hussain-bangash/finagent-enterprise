@@ -183,6 +183,43 @@ class Case(Base):
     blocked_owner_role: Mapped[str | None] = mapped_column(String(32))
 
 
+class CaseNote(Base):
+    """Append-only analyst note; content is separate from the audit metadata."""
+
+    __tablename__ = "case_notes"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id", name="uq_case_notes_tenant_id"),
+        UniqueConstraint("tenant_id", "case_id", "id", name="uq_case_notes_case_id"),
+        ForeignKeyConstraint(["tenant_id", "case_id"], ["cases.tenant_id", "cases.id"]),
+        ForeignKeyConstraint(["tenant_id", "author_id"], ["principals.tenant_id", "principals.id"]),
+        ForeignKeyConstraint(
+            ["tenant_id", "case_id", "follow_up_to"],
+            ["case_notes.tenant_id", "case_notes.case_id", "case_notes.id"],
+        ),
+        CheckConstraint("follow_up_to IS NULL OR follow_up_to <> id", name="ck_case_notes_no_self_followup"),
+        Index("ix_case_notes_case_created", "tenant_id", "case_id", "created_at", "id"),
+    )
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    case_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    author_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    follow_up_to: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = _now()
+
+
+class CaseNotePayload(Base):
+    __tablename__ = "case_note_payloads"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "note_id"], ["case_notes.tenant_id", "case_notes.id"]),
+        UniqueConstraint("tenant_id", "note_id", name="uq_case_note_payload"),
+        CheckConstraint("length(body) BETWEEN 1 AND 4000", name="ck_case_note_payload_body"),
+    )
+    id: Mapped[uuid.UUID] = _pk()
+    tenant_id: Mapped[uuid.UUID] = _tenant()
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class CaseAssignment(Base):
     __tablename__ = "case_assignments"
     __table_args__ = (

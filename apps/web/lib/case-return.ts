@@ -1,12 +1,14 @@
 // Only restore canonical case pages, validated queue filters, or explicitly supported workspace selections.
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CASE_PATH = new RegExp(`^/cases/${UUID}(?:/(?:evidence|documents|report|agents|audit))?$`, "i");
+const CASE_NOTES_PATH = new RegExp(`^/cases/${UUID}\\?notes_(?:focus|before)=${UUID}$`, "i");
 const REPORT_VERSION_PATH = new RegExp(`^/cases/${UUID}/report\\?v=[1-9][0-9]{0,8}$`, "i");
+const CURRENT_EVIDENCE_PATH = new RegExp(`^/cases/${UUID}/evidence\\?item=${UUID}$`, "i");
 const SNAPSHOT_PATH = new RegExp(`^/cases/${UUID}/evidence/${UUID}(?:\\?item=${UUID})?$`, "i");
 const DOCUMENT_BASE = new RegExp(`^/documents/${UUID}$`, "i");
 const CASE_DOCUMENTS_BASE = new RegExp(`^/cases/${UUID}/documents$`, "i");
 const SEGMENTS_PATH = new RegExp(`^/documents/${UUID}/versions/${UUID}/segments(?:\\?offset=(?:0|[1-9][0-9]{0,6}))?$`, "i");
-const WORKSPACE_PATH = new RegExp(`^/workspace/(?:case-overview|evidence-briefing|recorded-transactions|recorded-risk|recorded-review|recorded-provenance|recorded-monitor|snapshot-selection)\\?case=${UUID}$`, "i");
+const WORKSPACE_PATH = new RegExp(`^/workspace/(?:case-overview|customer-intelligence|evidence-briefing|recorded-transactions|recorded-sanctions|recorded-risk|recorded-review|recorded-provenance|recorded-monitor|snapshot-selection)\\?case=${UUID}$`, "i");
 const SELECTED_PATH = new RegExp(`^/workspace/(?:recorded-provenance\\?case=${UUID}&document=${UUID}|recorded-monitor\\?case=${UUID}&run=${UUID}|snapshot-selection\\?case=${UUID}&output=${UUID}|recorded-review\\?case=${UUID}&version=[1-9][0-9]{0,8})$`, "i");
 const PROVENANCE_PAGE_PATH = new RegExp(`^/workspace/recorded-provenance\\?case=${UUID}(?:&document=${UUID})?&doc_offset=(?:0|[1-9][0-9]{0,5}|1000000)$`, "i");
 const QUEUE_STATUSES = new Set(["RECEIVED", "ASSIGNED", "INVESTIGATING", "BLOCKED", "AWAITING_REVIEW", "REWORK", "APPROVED", "FINALIZING", "COMPLETED", "CANCELLED"]);
@@ -54,25 +56,48 @@ function safeQueueReturn(value: string): string | null {
   if (value.length > 256 || !value.startsWith("/cases?")) return null;
   const query = new URLSearchParams(value.slice("/cases?".length));
   const keys = [...query.keys()];
-  if (!keys.length || keys.some(key => !["status", "priority", "case_ref"].includes(key) || query.getAll(key).length !== 1)) return null;
+  if (!keys.length || keys.some(key => !["status", "priority", "case_ref", "assigned_to_me"].includes(key) || query.getAll(key).length !== 1)) return null;
   const status = query.get("status"), priority = query.get("priority"), caseRef = query.get("case_ref");
-  if ((status !== null && !QUEUE_STATUSES.has(status)) || (priority !== null && !QUEUE_PRIORITIES.has(priority)) || (caseRef !== null && !/^[0-9a-f]{8}$/i.test(caseRef))) return null;
+  const assigned = query.get("assigned_to_me");
+  if ((status !== null && !QUEUE_STATUSES.has(status)) || (priority !== null && !QUEUE_PRIORITIES.has(priority)) || (caseRef !== null && !/^[0-9a-f]{8}$/i.test(caseRef)) || (assigned !== null && assigned !== "true")) return null;
   const safe = new URLSearchParams();
   if (status) safe.set("status", status);
   if (priority) safe.set("priority", priority);
   if (caseRef) safe.set("case_ref", caseRef.toLowerCase());
+  if (assigned) safe.set("assigned_to_me", assigned);
   return `/cases?${safe}`;
+}
+
+function safeAlertInboxReturn(value: string): string | null {
+  if (value === "/alerts/inbox") return value;
+  if (value.length > 128 || !value.startsWith("/alerts/inbox?")) return null;
+  const query = new URLSearchParams(value.slice("/alerts/inbox?".length));
+  const keys = [...query.keys()];
+  if (!keys.length || keys.some(key => !["alert_type", "status", "priority", "assigned_to_me"].includes(key) || query.getAll(key).length !== 1)) return null;
+  const type = query.get("alert_type");
+  const status = query.get("status");
+  const priority = query.get("priority");
+  const assigned = query.get("assigned_to_me");
+  if ((type !== null && !/^[A-Z0-9_]{1,64}$/.test(type)) || (status !== null && !QUEUE_STATUSES.has(status)) || (priority !== null && !QUEUE_PRIORITIES.has(priority)) || (assigned !== null && assigned !== "true")) return null;
+  const safe = new URLSearchParams();
+  if (type) safe.set("alert_type", type);
+  if (status) safe.set("status", status);
+  if (priority) safe.set("priority", priority);
+  if (assigned) safe.set("assigned_to_me", assigned);
+  return `/alerts/inbox?${safe}`;
 }
 
 export function safeCaseReturn(value: unknown): string | null {
   if (typeof value !== "string" || value !== value.trim()) return null;
   const queue = safeQueueReturn(value);
   if (queue) return queue;
+  const inbox = safeAlertInboxReturn(value);
+  if (inbox) return inbox;
   const documents = safeDocumentListReturn(value);
   if (documents) return documents;
   const document = safeDocumentReviewReturn(value);
   if (document) return document;
-  return (CASE_PATH.test(value) || REPORT_VERSION_PATH.test(value) || SNAPSHOT_PATH.test(value) || SEGMENTS_PATH.test(value) || WORKSPACE_PATH.test(value) || SELECTED_PATH.test(value) || PROVENANCE_PAGE_PATH.test(value))
+  return (CASE_PATH.test(value) || CASE_NOTES_PATH.test(value) || REPORT_VERSION_PATH.test(value) || CURRENT_EVIDENCE_PATH.test(value) || SNAPSHOT_PATH.test(value) || SEGMENTS_PATH.test(value) || WORKSPACE_PATH.test(value) || SELECTED_PATH.test(value) || PROVENANCE_PAGE_PATH.test(value))
     ? value
     : null;
 }

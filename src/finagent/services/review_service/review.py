@@ -80,13 +80,14 @@ class DecisionRequest(BaseModel):
 def snapshot_drift(
     session: Session, tenant_id: uuid.UUID, case_id: uuid.UUID, snapshot_id: uuid.UUID
 ) -> list[str]:
-    """Reviewed evidence vs current evidence: content changes or new sources are drift (FR-006)."""
+    """Detect changed, new, or no-longer-current evidence sources (FR-006)."""
     reviewed = {
         (i.source_type, i.source_ref): i.content_hash for i in snapshot_items(session, tenant_id, snapshot_id)
     }
     now = {(i.source_type, i.source_ref): i.content_hash for i in current_items(session, tenant_id, case_id)}
     drift = [f"CHANGED:{k[0]}" for k, h in now.items() if k in reviewed and reviewed[k] != h]
     drift += [f"NEW:{k[0]}" for k in now if k not in reviewed]
+    drift += [f"REMOVED:{k[0]}" for k in reviewed if k not in now]
     return sorted(set(drift))
 
 

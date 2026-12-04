@@ -6,6 +6,8 @@ import Link from "next/link";
 import { CaseStatusForm } from "@/components/CaseStatusForm";
 import { ResumeWorkflowForm } from "@/components/ResumeWorkflowForm";
 import { StartInvestigationForm } from "@/components/StartInvestigationForm";
+import { CaseNoteForm } from "@/components/CaseNoteForm";
+import { CaseNoteSearch } from "@/components/CaseNoteSearch";
 import { ReopenCaseForm } from "@/components/ReopenCaseForm";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Empty, ErrorState, Field, Flash, Tabs, When } from "@/components/ui";
@@ -27,6 +29,8 @@ export interface CaseDetail {
   due_at: string | null;
   record_version: number;
   can_reopen: boolean;
+  can_add_notes?: boolean;
+  notes_require_mfa?: boolean;
   can_reassign?: boolean;
   reassignment_requires_mfa?: boolean;
   can_change_block_status?: boolean;
@@ -56,15 +60,20 @@ export default async function CaseOverview({ params, searchParams }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { id } = await params;
-  await requireSession(`/cases/${id}`);
   const sp = await searchParams;
+  const before = typeof sp.notes_before === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.notes_before) ? sp.notes_before : null;
+  const focus = typeof sp.notes_focus === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.notes_focus) ? sp.notes_focus : null;
+  const returnPath = `/cases/${id}${focus ? `?notes_focus=${focus}` : before ? `?notes_before=${before}` : ""}`;
+  await requireSession(returnPath);
   const requestedQueue = safeCaseReturn(sp.queue);
   const queueHref = requestedQueue === "/cases" || requestedQueue?.startsWith("/cases?") ? requestedQueue : "/cases";
   const conflict = typeof sp.error === "string" && sp.error.startsWith("VERSION_CONFLICT:");
   const uncertainAction = conflict || (typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:"));
-  const { data: c, error } = await load<CaseDetail>(`/api/v1/cases/${id}`, `/cases/${id}`);
+  const { data: c, error } = await load<CaseDetail>(`/api/v1/cases/${id}`, returnPath);
   if (error) return <ErrorState error={error} what="Case" />;
-  const runs = await load<{ items: RunView[] }>(`/api/v1/cases/${id}/workflows`, `/cases/${id}`);
+  const runs = await load<{ items: RunView[] }>(`/api/v1/cases/${id}/workflows`, returnPath);
+  const notesQuery = focus ? `?at=${focus}` : before ? `?before=${before}` : "";
+  const notes = await load<{ items: { note_id: string; author_id: string; body: string | null; created_at: string; follow_up_to: string | null }[]; has_more: boolean; next_before: string | null }>(`/api/v1/cases/${id}/notes${notesQuery}`, returnPath);
   const active = runs.data?.items.find((r) => !["SUCCEEDED", "FAILED", "CANCELLED"].includes(r.status));
   return (
     <section className="case-journey" aria-labelledby="h">
@@ -152,6 +161,14 @@ export default async function CaseOverview({ params, searchParams }: {
           )}
         </div>
       ) : null}
+
+      <h2 id="case-notes">Case notes</h2>
+      {notes.data && <CaseNoteSearch caseId={id} />}
+      {notes.error && <ErrorState error={notes.error} what="Case notes" />}
+      {((sp.notes_before && !before) || (sp.notes_focus && !focus)) && <p role="alert">The notes page reference is invalid; showing the available notes.</p>}
+      {notes.data && <>{notes.data.items.length === 0 ? <Empty>{before ? "No older notes were returned." : "No case notes have been recorded."}</Empty> : <ol>{notes.data.items.map((note) => <li key={note.note_id} id={`note-${note.note_id}`}><p style={{whiteSpace: "pre-wrap"}}>{note.body ?? "Note content is unavailable."}</p><small>Note {note.note_id.slice(0, 8)} · Author {note.author_id} · <When iso={note.created_at} />{note.follow_up_to && <> · <Link href={`/cases/${id}?${new URLSearchParams({ notes_focus: note.follow_up_to })}#note-${note.follow_up_to}`}>Open original note {note.follow_up_to.slice(0, 8)}</Link></>}</small></li>)}</ol>}{notes.data.has_more && notes.data.next_before && <p><Link href={`/cases/${id}?${new URLSearchParams({ notes_before: notes.data.next_before })}#case-notes`}>Older notes →</Link></p>}{(before || focus) && <p><Link href={`/cases/${id}#case-notes`}>← Latest notes</Link></p>}</>}
+      {notes.data && c.can_add_notes && !uncertainAction && <CaseNoteForm caseId={id} noteId={randomUUID()} previousNotes={notes.data.items} />}
+      {notes.data && c.notes_require_mfa && <p className="warn">Additional authentication is required to add a note. <Link href="/security">Open account security</Link></p>}
 
       <h2>Status timeline</h2>
       <ol>

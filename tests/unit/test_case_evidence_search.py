@@ -1,6 +1,10 @@
 """Literal evidence search preserves source references and reports bounded searches."""
 
-from finagent.services.evidence_service.search import MAX_CHARS_PER_VALUE, search_current_evidence
+from finagent.services.evidence_service.search import (
+    MAX_CHARS_PER_VALUE,
+    MAX_VALUES_PER_ITEM,
+    search_current_evidence,
+)
 
 
 def item(content):  # type: ignore[no-untyped-def]
@@ -41,3 +45,12 @@ def test_excerpt_contains_long_distance_and_unicode_casefold_matches() -> None:
     assert "Straße" in match["excerpt"]
     assert len(match["excerpt"]) <= 200
     assert match["excerpt_truncated"] is True
+
+
+def test_large_evidence_object_reports_that_search_was_limited() -> None:
+    content = {f"field_{index}": "ordinary" for index in range(MAX_VALUES_PER_ITEM + 1)}
+    content["field_1"] = "synthetic-needle"
+    content[f"field_{MAX_VALUES_PER_ITEM}"] = "synthetic-needle"
+    result = search_current_evidence({"items": [item(content)]}, "synthetic-needle")
+    assert result["search_limited"] is True
+    assert [match["field_path"] for match in result["matches"]] == ["content.field_1"]

@@ -37,7 +37,8 @@ export default async function EvidenceBriefing({ searchParams }: { searchParams:
     <h1 id="briefing-title">Case evidence briefing</h1>
     {evidence && <ConnectedCaseNav caseId={selected} active="evidence" />}
     <div className="panel"><strong>Connected, read-only evidence overview</strong><p>This structured briefing lists recorded case sources and gaps. It does not use an AI model, answer free-text questions, or make decisions. Current evidence may differ from older snapshots.</p></div>
-    <section className="panel"><h2>Choose an accessible case</h2>
+    <section className="panel" id="evidence-quality"><h2>Choose an accessible case</h2>
+      <p>Select a case to review its recorded evidence gaps and conflicts below.</p>
       {caseError && <ErrorState error={caseError} what="Cases" />}
       {cases?.items.length === 0 && <Empty>No cases are available on this page.</Empty>}
       {cases && cases.items.length > 0 && <ul>{cases.items.map((item) => <li key={item.case_id}><Link prefetch={false} aria-current={selected === item.case_id ? "true" : undefined} href={link({ case: item.case_id, ...(cursor ? { cursor } : {}) })}>Case {item.case_id.slice(0, 8)}</Link>{selected === item.case_id && <span className="case-selected">Selected</span>} · {item.status}</li>)}</ul>}

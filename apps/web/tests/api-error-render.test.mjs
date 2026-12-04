@@ -224,6 +224,36 @@ test("form actions handle malformed error details and preserve valid problem cod
   await assert.rejects(() => syncPolicies(), (error) => error.message.includes("STALE"));
 });
 
+test("notes retention preview accepts only non-destructive valid responses", async () => {
+  let response = {dry_run: true, deletion_executed: false, eligible_cases: 2, held_cases: 1, eligible_payloads: 3, evaluated_at: "2026-12-04T00:00:00Z", retention_days: 30, cutoff: "2026-11-04T00:00:00Z"};
+  const { previewCaseNoteRetention } = compile("../app/actions.ts", {
+    "next/cache": { revalidatePath: () => {} }, "next/navigation": { redirect: () => {} },
+    "@/lib/api": { ApiRequestError, api: async () => response, BASE: "", raw: () => {} },
+    "@/lib/session": {}, "@/lib/auth-config": {},
+  });
+  assert.deepEqual(await previewCaseNoteRetention(), {reason: undefined, eligibleCases: 2, heldCases: 1, eligiblePayloads: 3, evaluatedAt: "2026-12-04T00:00:00Z", retentionDays: 30, cutoff: "2026-11-04T00:00:00Z"});
+  response = {...response, deletion_executed: true};
+  assert.match((await previewCaseNoteRetention()).error, /could not be read/);
+  response = {...response, deletion_executed: false, eligible_cases: -1};
+  assert.match((await previewCaseNoteRetention()).error, /could not be read/);
+});
+
+test("report submission exposes evidence drift without exposing unrelated validation details", async () => {
+  const error = new ApiRequestError(422, { error: { code: "SEMANTIC_VALIDATION_FAILED", message: "Cannot submit", correlation_id: "", details: { problems: [{ code: "EVIDENCE_CHANGED_SINCE_SNAPSHOT", detail: ["REMOVED:SANCTIONS_SUMMARY"] }] } } });
+  const { submitReport } = compile("../app/actions.ts", {
+    "next/cache": { revalidatePath: () => {} }, "next/navigation": { redirect: () => {} },
+    "@/lib/api": { ApiRequestError, api: async () => { throw error; }, BASE: "", raw: () => {} },
+    "@/lib/session": {}, "@/lib/auth-config": {},
+  });
+  const form = new FormData();
+  form.set("case_id", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  form.set("version_no", "1");
+  const result = await submitReport(form);
+  assert.equal(result.evidenceChanged, true);
+  assert.match(result.message, /Evidence changed/);
+  assert.equal(result.uncertain, undefined);
+});
+
 test("interrupted mutations return an explicit uncertain outcome", async () => {
   const error = new ApiRequestError(503, { error: { code: "CONNECTION_ERROR", message: "Outcome may be unknown", correlation_id: "", details: {} } });
   const actions = compile("../app/actions.ts", {

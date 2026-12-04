@@ -88,18 +88,28 @@ def hydrate_evidence_payloads(
     return items
 
 
-def current_items(session: Session, tenant_id: uuid.UUID, case_id: uuid.UUID) -> list[EvidenceItem]:
-    items = list(
-        session.scalars(
-            select(EvidenceItem)
-            .where(
-                EvidenceItem.tenant_id == tenant_id,
-                EvidenceItem.case_id == case_id,
-                EvidenceItem.status == "CURRENT",
-            )
-            .order_by(EvidenceItem.source_type, EvidenceItem.source_ref)
+def current_items(
+    session: Session,
+    tenant_id: uuid.UUID,
+    case_id: uuid.UUID,
+    *,
+    limit: int | None = None,
+    source_type: str | None = None,
+) -> list[EvidenceItem]:
+    statement = (
+        select(EvidenceItem)
+        .where(
+            EvidenceItem.tenant_id == tenant_id,
+            EvidenceItem.case_id == case_id,
+            EvidenceItem.status == "CURRENT",
         )
+        .order_by(EvidenceItem.source_type, EvidenceItem.source_ref)
     )
+    if source_type is not None:
+        statement = statement.where(EvidenceItem.source_type == source_type)
+    if limit is not None:
+        statement = statement.limit(limit)
+    items = list(session.scalars(statement))
     return hydrate_evidence_payloads(session, items)
 
 

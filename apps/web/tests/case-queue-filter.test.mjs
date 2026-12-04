@@ -26,14 +26,14 @@ function page(calls, result = () => ({ items: [], next_cursor: null })) {
 test("case status filter uses readable labels while retaining service values", async () => {
   const calls = [];
   const html = renderToStaticMarkup(await page(calls)({ searchParams: Promise.resolve({ status: "AWAITING_REVIEW" }) }));
-  assert.deepEqual(calls[0], ["AWAITING_REVIEW", undefined, "/cases?status=AWAITING_REVIEW", undefined, undefined]);
+  assert.deepEqual(calls[0], ["AWAITING_REVIEW", undefined, "/cases?status=AWAITING_REVIEW", undefined, undefined, undefined]);
   assert.match(html, /value="AWAITING_REVIEW"[^>]*>Awaiting review/);
 });
 
 test("empty later page directs the analyst to the first page with the filter preserved", async () => {
   const calls = [];
   const html = renderToStaticMarkup(await page(calls)({ searchParams: Promise.resolve({ status: "BLOCKED", cursor: "next" }) }));
-  assert.deepEqual(calls[0], ["BLOCKED", "next", "/cases?status=BLOCKED", undefined, undefined]);
+  assert.deepEqual(calls[0], ["BLOCKED", "next", "/cases?status=BLOCKED", undefined, undefined, undefined]);
   assert.ok(html.includes("No cases were returned on this page"));
   assert.ok(html.includes('href="/cases?status=BLOCKED"'));
 });
@@ -60,5 +60,16 @@ test("navigates two full synthetic case pages without losing the status filter",
   assert.match(second, /alert-50/);
   assert.match(second, /alert-99/);
   assert.ok(second.includes('href="/cases?status=INVESTIGATING"'));
-  assert.deepEqual(calls, [["INVESTIGATING", undefined, "/cases?status=INVESTIGATING", undefined, undefined], ["INVESTIGATING", "next /+", "/cases?status=INVESTIGATING", undefined, undefined]]);
+  assert.deepEqual(calls, [["INVESTIGATING", undefined, "/cases?status=INVESTIGATING", undefined, undefined, undefined], ["INVESTIGATING", "next /+", "/cases?status=INVESTIGATING", undefined, undefined, undefined]]);
+});
+
+test("direct assignment filter is confirmed by the service and preserved across pages", async () => {
+  const calls = [];
+  const render = page(calls, () => ({ items: [], next_cursor: "next", applied_filters: { assigned_to_me: true } }));
+  const html = renderToStaticMarkup(await render({ searchParams: Promise.resolve({ assigned_to_me: "true" }) }));
+  assert.deepEqual(calls[0], [undefined, undefined, "/cases?assigned_to_me=true", undefined, undefined, true]);
+  assert.ok(html.includes('href="/cases?assigned_to_me=true&amp;cursor=next"'));
+  assert.ok(html.includes("delegated assignments are excluded"));
+  const unavailable = renderToStaticMarkup(await page([], () => ({items: [], next_cursor: null}))({ searchParams: Promise.resolve({ assigned_to_me: "true" }) }));
+  assert.ok(unavailable.includes("selected filter is unavailable"));
 });

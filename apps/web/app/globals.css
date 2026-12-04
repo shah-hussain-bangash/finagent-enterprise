@@ -31,6 +31,16 @@ header.top { background: var(--brand); color: var(--brand-ink); padding: 8px 16p
 header.top a { color: var(--brand-ink); text-decoration: none; padding: 4px 6px; border-radius: 4px; }
 header.top a[aria-current="page"], header.top a:hover { background: rgba(255, 255, 255, 0.18); }
 header.top .brand { font-weight: 700; margin-right: 8px; }
+header.top .brand { display: inline-flex; align-items: center; gap: 10px; }
+.portal-brand-icon { width: 32px; height: 32px; flex: none; color: #f4c96a; }
+.portal-nav-icon { width: 19px; height: 19px; flex: none; color: #a8dce4; }
+header.top nav a { display: inline-flex; align-items: center; gap: 10px; }
+.portal-planned-nav { margin: 12px 0 0; border-top: 1px solid #213a58; padding-top: 12px; color: #d9e9f2; }
+.portal-planned-nav summary { cursor: pointer; padding: 7px 12px; font-size: .87rem; font-weight: 700; }
+.portal-planned-nav summary small { color: #a8dce4; font-size: .72rem; font-weight: 500; }
+.portal-planned-nav > p { margin: 2px 12px 8px; font-size: .72rem; color: #b9cbd8; }
+.portal-planned-nav section h2 { margin: 14px 12px 5px; color: #a8dce4; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; }
+header.top nav .portal-planned-nav section a { display: flex; }
 header.top .who { margin-left: auto; font-size: 0.9rem; }
 header.top form { display: inline; }
 header.top button { background: transparent; color: var(--brand-ink); border: 1px solid rgba(255,255,255,.6); }
@@ -1150,7 +1160,7 @@ body:has(.fin-login) main {
 
 /* Distinct workspace preview entry in the portal navigation. */
 header.top nav a.workspace-nav-button {
-  display: inline-block;
+  display: inline-flex;
   margin-left: 18px;
   padding: 6px 13px;
   background: #ffffff;

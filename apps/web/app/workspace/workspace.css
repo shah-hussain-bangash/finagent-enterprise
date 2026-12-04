@@ -1471,6 +1471,14 @@ button.ws-metric:hover {
 /* Approved navy, teal and gold investigation concept. */
 .fa-workspace { --ws-navy: #071a36; --ws-blue: #086c77; --ws-text: #10233b; --ws-border: #d5e0ea; background: #eaf0f7; }
 .ws-sidebar { background: #071a36; }
+/* Match the connected portal sidebar while preserving workspace layout. */
+.fa-workspace .ws-brand-mark { background: transparent; color: #f4c96a; }
+.fa-workspace .ws-tenant { background: #123c53; border-color: #267484; }
+.fa-workspace .ws-tenant .ws-avatar { background: #0d5969; }
+.fa-workspace .ws-nav-group button { color: #d9e9f2; }
+.fa-workspace .ws-nav-group button svg { color: #a8dce4; }
+.fa-workspace .ws-nav-group button:hover { background: #123c53; color: #fff; }
+.fa-workspace .ws-nav-group button[aria-current] { background: #0d5969; color: #fff; box-shadow: none; }
 .fa-workspace .ws-hero { display: block; min-height: 260px; background: #03192d url('/investigation-hero.png') center / cover no-repeat; border: 0; border-radius: 13px; }
 .fa-workspace .ws-hero > div:first-child { max-width: 50%; }
 .fa-workspace .ws-hero h2 { color: #fff; }

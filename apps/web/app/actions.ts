@@ -351,7 +351,31 @@ export async function editReport(form: FormData): Promise<{ok: boolean; message:
   }
 }
 
-export async function submitReport(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
+export async function previewCaseNoteRetention(): Promise<{error?: string; reason?: string; eligibleCases?: number; heldCases?: number; eligiblePayloads?: number; evaluatedAt?: string; retentionDays?: number | null; cutoff?: string | null}> {
+  try {
+    const result = await api<{dry_run: boolean; deletion_executed: boolean; eligible_cases: number; held_cases: number; eligible_payloads: number; reason?: string; evaluated_at: string; retention_days: number | null; cutoff: string | null}>("/api/v1/admin/retention/evaluate/case-notes", {method: "POST"});
+    if (result?.dry_run !== true || result.deletion_executed !== false || ![result.eligible_cases, result.held_cases, result.eligible_payloads].every((value) => Number.isSafeInteger(value) && value >= 0) || (result.reason !== undefined && typeof result.reason !== "string")) return {error: "The retention preview response could not be read."};
+    if (typeof result.evaluated_at !== "string" || !Number.isFinite(Date.parse(result.evaluated_at)) || (result.retention_days !== null && (!Number.isSafeInteger(result.retention_days) || result.retention_days < 0)) || (result.cutoff !== null && (typeof result.cutoff !== "string" || !Number.isFinite(Date.parse(result.cutoff)))) || ((result.retention_days === null) !== (result.cutoff === null))) return {error: "The retention preview response could not be read."};
+    return {reason: result.reason, eligibleCases: result.eligible_cases, heldCases: result.held_cases, eligiblePayloads: result.eligible_payloads, evaluatedAt: result.evaluated_at, retentionDays: result.retention_days, cutoff: result.cutoff};
+  } catch (error) {
+    if (!(error instanceof ApiRequestError)) throw error;
+    return {error: "The retention preview is unavailable or you do not have permission."};
+  }
+}
+
+export async function addCaseNote(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
+  const caseId = str(form, "case_id");
+  try {
+    const followUpTo = str(form, "follow_up_to");
+    await api(`/api/v1/cases/${caseId}/notes`, { json: { note_id: str(form, "note_id"), body: str(form, "body"), ...(followUpTo ? {follow_up_to: followUpTo} : {}) } });
+    return {ok: true, message: "Note recorded. Refresh the case to see it."};
+  } catch (e) {
+    if (!(e instanceof ApiRequestError)) throw e;
+    return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR"};
+  }
+}
+
+export async function submitReport(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean; evidenceChanged?: boolean}> {
   const caseId = str(form, "case_id");
   try {
     await api(`/api/v1/cases/${caseId}/reports/submit`, {
@@ -361,6 +385,10 @@ export async function submitReport(form: FormData): Promise<{ok: boolean; messag
     return {ok: true, message: "Submitted for independent review."};
   } catch (e) {
     if (!(e instanceof ApiRequestError)) throw e;
+    const problems = e.body?.error?.details?.problems;
+    if (e.code === "SEMANTIC_VALIDATION_FAILED" && Array.isArray(problems) && problems.some(
+      (problem: unknown) => typeof problem === "object" && problem !== null && "code" in problem && problem.code === "EVIDENCE_CHANGED_SINCE_SNAPSHOT"
+    )) return {ok: false, evidenceChanged: true, message: "Evidence changed since this report's snapshot. Review the current evidence and update the investigation before submitting again."};
     return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR"};
   }
 }

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { signOut } from "@/app/actions";
 import { MainNavigation } from "@/components/MainNavigation";
+import { PortalIcon } from "@/components/PortalIcon";
 import { getSession } from "@/lib/session";
 import {
   sessionIdentity,
@@ -35,6 +36,11 @@ const NAV: readonly NavItem[] = [
   {
     href: "/cases",
     label: "Case queue",
+    anyPermission: ["CASE_READ"],
+  },
+  {
+    href: "/alerts/inbox",
+    label: "Alert inbox",
     anyPermission: ["CASE_READ"],
   },
   {
@@ -147,11 +153,12 @@ export default async function RootLayout({
 
         <header className="top">
           <span className="brand">
+            {session ? <PortalIcon name="brand" className="portal-brand-icon" /> : null}
             FinAgent Enterprise
           </span>
 
           {session ? (
-            <MainNavigation items={visibleNav.map(({ href, label }) => ({ href, label }))} />
+            <MainNavigation items={visibleNav.map(({ href, label }) => ({ href, label }))} showAuthenticator={session.token.startsWith("fa_pwd_")} canPublishPolicy={identity?.permissions.includes("POLICY_PUBLISH") === true} />
           ) : null}
 
           {session ? (

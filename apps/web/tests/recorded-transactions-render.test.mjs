@@ -39,6 +39,17 @@ test("renders only matching recorded transactions with provenance and completene
   assert.ok(!html.includes("tx-two"));
 });
 
+test("counterparty counts respect filters and disclose missing references", async () => {
+  const sample = structuredClone(evidence);
+  sample.items[0].content.items.push({...sample.items[0].content.items[0], source_transaction_id: "tx-three"});
+  sample.items[0].content.items.push({...sample.items[0].content.items[0], source_transaction_id: "tx-four", counterparty_ref: null});
+  const html = renderToStaticMarkup(await loadPage(sample)({searchParams: Promise.resolve({case: caseId, status: "POSTED"})})).replaceAll("<!-- -->", "");
+  assert.ok(html.includes("sample-one: 2 recorded transaction(s)"));
+  assert.ok(!html.includes("sample-two: 1 recorded transaction(s)"));
+  assert.ok(html.includes("Readable filtered rows without a usable counterparty reference: 1"));
+  assert.ok(html.includes("do not establish ownership, identity or risk"));
+});
+
 test("explains absent evidence without claiming no transactions exist", async () => {
   const html = renderToStaticMarkup(await loadPage({ items: [], gaps: [] })({ searchParams: Promise.resolve({ case: caseId }) }));
   assert.ok(html.includes("does not establish that no transactions exist"));

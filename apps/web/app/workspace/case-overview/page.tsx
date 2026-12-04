@@ -25,7 +25,7 @@ export default async function CaseOverview({ searchParams }: { searchParams: Pro
   const detail = valid ? await load<CaseDetail>(`/api/v1/cases/${selected}`, returnTo) : null;
   // Follow-up reads use the same authenticated API and occur only after the case read succeeds.
   const [evidence, outputs] = detail?.data ? await Promise.all([
-    load<Evidence>(`/api/v1/cases/${selected}/evidence`, returnTo),
+    load<Evidence>(`/api/v1/cases/${selected}/evidence?include_content=false`, returnTo),
     load<{ items: RecordedOutput[] }>(`/api/v1/cases/${selected}/agent-outputs`, returnTo),
   ]) : [null, null];
   const link = (path: string) => `${path}?${new URLSearchParams({ case: selected })}`;
@@ -63,7 +63,7 @@ export default async function CaseOverview({ searchParams }: { searchParams: Pro
       </section>
       <section className="panel"><h2>Previously recorded risk indicators</h2>
         {outputs?.error && <ErrorState error={outputs.error} what="Recorded indicators" />}
-        {outputs?.data && <>{indicators.length === 0 ? <Empty>No recognized recorded indicators were returned. This does not establish that the case has no risk or that detection ran.</Empty> : <ul>{indicators.map(({ output, finding }, index) => <li key={`${output.output_id}-${finding.claim_id}-${index}`}>{finding.claim} · {finding.support_status} · snapshot {output.snapshot_id}</li>)}</ul>}
+        {outputs?.data && <>{indicators.length === 0 ? <Empty>No recognized recorded indicators were returned. This does not establish that the case has no risk or that detection ran.</Empty> : <ul>{indicators.map(({ output, finding }, index) => <li key={`${output.output_id}-${finding.claim_id}-${index}`}>{finding.claim} · {finding.support_status} · {typeof output.snapshot_id === "string" && UUID.test(output.snapshot_id) ? <Link prefetch={false} href={`/cases/${selected}/evidence/${output.snapshot_id}`}>View recorded snapshot {output.snapshot_id}</Link> : <>Snapshot reference unavailable</>}</li>)}</ul>}
           <p><Link prefetch={false} href={link("/workspace/recorded-risk")}>Review recorded indicators and calculations →</Link></p></>}
       </section>
       <section className="panel"><h2>Continue the investigation</h2>
@@ -73,6 +73,7 @@ export default async function CaseOverview({ searchParams }: { searchParams: Pro
           <li><Link prefetch={false} href={link("/workspace/recorded-transactions")}><strong>Review transactions</strong><span>Filter recorded transaction evidence.</span></Link></li>
           <li><Link prefetch={false} href={link("/workspace/recorded-provenance")}><strong>Review document provenance</strong><span>Inspect versions and extracted fields.</span></Link></li>
           <li><Link prefetch={false} href={`/cases/${selected}/documents`}><strong>Open case documents</strong><span>Review documents and available case actions.</span></Link></li>
+          <li><Link prefetch={false} href={`/cases/${selected}#case-notes`}><strong>Review case notes</strong><span>Read recorded analyst notes and add follow-ups when permitted.</span></Link></li>
           <li><Link prefetch={false} href={`/cases/${selected}/report`}><strong>Open the investigation report</strong><span>Review the current report and available actions.</span></Link></li>
           <li><Link prefetch={false} href={link("/workspace/recorded-review")}><strong>Compare report history</strong><span>Inspect recorded report changes.</span></Link></li>
           <li><Link prefetch={false} href={link("/workspace/recorded-monitor")}><strong>Inspect investigation runs</strong><span>Review recorded workflow activity.</span></Link></li>

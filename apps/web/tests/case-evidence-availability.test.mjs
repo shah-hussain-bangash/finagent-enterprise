@@ -60,3 +60,18 @@ test("an interrupted evidence action keeps records visible but requires a reload
   assert.ok(!html.includes("Freeze current evidence"));
   assert.ok(!html.includes("Record resolution"));
 });
+
+test("warns when a searched evidence item is no longer current", async () => {
+  const item = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const html = await render({ data: { items: [], gaps: [], conflicts: [], requirements_version: "v1" }, error: null }, { data: { items: [] }, error: null }, { item });
+  assert.ok(html.includes("no longer in the current case evidence"));
+});
+
+test("identifies and opens a selected current evidence item", async () => {
+  const itemId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const item = { evidence_item_id: itemId, source_type: "DOCUMENT_EXTRACTION", source_ref: "synthetic", source_system: "test", version_no: 1, content_hash: "abc123", freshness: "CURRENT", completeness: "COMPLETE", as_of: null, content: {} };
+  const html = await render({ data: { items: [item], gaps: [], conflicts: [], requirements_version: "v1" }, error: null }, { data: { items: [] }, error: null }, { item: itemId });
+  assert.ok(html.includes("Selected item"));
+  assert.ok(html.includes(`id="evidence-${itemId}"`));
+  assert.match(html, /<details open=""/);
+});

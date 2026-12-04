@@ -228,10 +228,26 @@ def list_cases(
     status: str | None = None,
     priority: str | None = None,
     case_ref: str | None = None,
+    assigned_to_me: bool = False,
+    alert_type: str | None = None,
     cursor: str | None = None,
 ) -> dict[str, Any]:
     require(ctx, Permission.CASE_READ)
     stmt = _scoped(ctx)
+    if alert_type is not None:
+        if not re.fullmatch(r"[A-Z0-9_]{1,64}", alert_type):
+            raise AppError(ErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid alert type filter.", {"field": "alert_type"})
+        stmt = stmt.where(Alert.alert_type == alert_type)
+    if assigned_to_me:
+        if ctx.principal_id is None:
+            stmt = stmt.where(false())
+        else:
+            stmt = stmt.where(exists().where(
+                CaseAssignment.tenant_id == Case.tenant_id,
+                CaseAssignment.case_id == Case.id,
+                CaseAssignment.principal_id == ctx.principal_id,
+                CaseAssignment.active.is_(True),
+            ))
     if status is not None:
         if status not in CaseStatus.__members__:
             raise AppError(ErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown status filter.", {"field": "status"})

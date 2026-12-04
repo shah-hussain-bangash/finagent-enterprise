@@ -5,7 +5,9 @@ export function ConnectedCaseNav({ caseId, active }: { caseId: string; active: s
   const query = new URLSearchParams({ case: caseId });
   const views = [
     { key: "overview", label: "Overview", href: `/workspace/case-overview?${query}` },
+    { key: "customer", label: "Customer sources", href: `/workspace/customer-intelligence?${query}` },
     { key: "evidence", label: "Evidence", href: `/workspace/evidence-briefing?${query}` },
+    { key: "sanctions", label: "Sanctions sources", href: `/workspace/recorded-sanctions?${query}` },
     { key: "transactions", label: "Transactions", href: `/workspace/recorded-transactions?${query}` },
     { key: "documents", label: "Document history", href: `/workspace/recorded-provenance?${query}` },
     { key: "risk", label: "Recorded indicators", href: `/workspace/recorded-risk?${query}` },

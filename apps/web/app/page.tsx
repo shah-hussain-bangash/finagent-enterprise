@@ -37,6 +37,18 @@ const REMAINING_CAPABILITIES = [
   { title: "Security and resilience", details: "Institution-approved identity, access, encryption, backup and disaster recovery.", area: 19 },
   { title: "Production testing and acceptance", details: "End-to-end, security, accessibility, performance and recovery testing, plus institutional approval.", area: 20 },
 ];
+const ADDITIONAL_ASSESSMENTS = [
+  { title: "Sanctions and watchlist screening", details: "List updates, matching, false-positive review and re-screening.", area: 18 },
+  { title: "Regulatory reporting", details: "Jurisdiction-specific preparation, submission, acknowledgements and corrections.", area: 11 },
+  { title: "Customer risk and ongoing due diligence", details: "Risk scoring, periodic reviews and monitoring customer changes.", area: 5 },
+  { title: "Beneficial ownership and relationships", details: "Ownership structures, related parties and relationship analysis.", area: 5 },
+  { title: "Fraud and AML coordination", details: "Controlled referrals and shared investigations across teams.", area: 4 },
+  { title: "Rules management", details: "Rule changes, simulation, approval, versioning and effectiveness review.", area: 7 },
+  { title: "Data quality controls", details: "Source reconciliation, missing-data alerts and correction workflows.", area: 18 },
+  { title: "Institution administration", details: "Organization setup, user provisioning, access reviews and separation of duties.", area: 15 },
+  { title: "Operational continuity", details: "Incident management, recovery objectives and disaster-recovery exercises.", area: 19 },
+  { title: "Model governance", details: "Model inventory, independent validation, drift monitoring and periodic review.", area: 17 },
+];
 
 function Kpi({ label, value, href }: { label: string; value: number | string | undefined; href?: string }) {
   const content = <><span className="overview-kpi-label">{label}</span><span className="overview-kpi-value">{value ?? "Not available"}</span></>;
@@ -82,6 +94,11 @@ export default async function Home() {
         <p>These areas include unfinished work. Their presence here does not mean they are operational or approved for production.</p>
         <ul>{REMAINING_CAPABILITIES.map(item => <li key={item.title}><strong>{item.title}</strong><span>{item.details}</span><Link href={`/capabilities#capability-${item.area}`}>View scope →</Link></li>)}</ul>
         <p className="dashboard-remaining-note">Recent case-management features also need the updated API, and local changes require verification before release.</p>
+      </section>}
+      {canOpenPreview && <section className="dashboard-remaining" aria-labelledby="additional-assessments-heading">
+        <div className="overview-worklist-header"><div><p className="portal-eyebrow">FURTHER SCOPE REVIEW</p><h2 id="additional-assessments-heading">Additional capabilities to assess</h2></div></div>
+        <p>These are candidates for a detailed gap review. They may overlap existing areas or have partial support; their presence does not mean they are implemented or required for every institution.</p>
+        <ul>{ADDITIONAL_ASSESSMENTS.map(item => <li key={item.title}><strong>{item.title}</strong><span>{item.details}</span><Link href={`/capabilities#capability-${item.area}`}>View related scope →</Link></li>)}</ul>
       </section>}
       {canOpenPreview && <details className="dashboard-capability-map">
         <summary><span>Full capability scope</span><small>20 areas · open to explore</small></summary>

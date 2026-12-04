@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url);
 for (const [component, action, props, button, refresh] of [
   ["StartInvestigationForm", "startInvestigation", { caseId: "case-1", requestKey: "key" }, "Start investigation", "Refresh case"],
   ["SubmitReportForm", "submitReport", { caseId: "case-1", version: 1, requestKey: "key" }, "Submit version 1", "Refresh report"],
+  ["CaseNoteForm", "addCaseNote", { caseId: "case-1", noteId: "note-1" }, "Record note", "Refresh case notes"],
   ["ResolveConflictForm", "resolveConflict", { caseId: "case-1", conflictId: "conflict-1" }, "Record resolution", "Refresh evidence"],
   ["ReopenCaseForm", "reopenCase", { caseId: "case-1", recordVersion: 1 }, "Reopen case", "Reload case"],
   ["CaseStatusForm", "updateCase", { caseId: "case-1", recordVersion: 1, blocked: false }, "Mark blocked", "Reload case"],
@@ -63,3 +64,30 @@ for (const [component, action, props, button, refresh] of [
     if (component === "RecoveryReasonForm" && props.kind === "withdraw") assert.match(navigation, /\/cases\/case-1\/report\?error=CONNECTION_ERROR/);
   });
 }
+
+test("report submission requires refresh after confirmed evidence drift", async () => {
+  const state = [];
+  let index = 0;
+  const hooks = { ...React, useState: (initial) => {
+    const current = index++;
+    if (!(current in state)) state[current] = initial;
+    return [state[current], (value) => { state[current] = value; }];
+  } };
+  const mocks = {
+    react: hooks,
+    "@/app/actions": { submitReport: async () => ({ ok: false, evidenceChanged: true, message: "Evidence changed" }) },
+    "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
+  };
+  const source = readFileSync(new URL("../components/SubmitReportForm.tsx", import.meta.url), "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  const exports = {};
+  new Function("require", "exports", "module", code)((id) => id in mocks ? mocks[id] : require(id), exports, { exports });
+  const props = { caseId: "case-1", version: 1, requestKey: "key" };
+  const initial = exports.SubmitReportForm(props);
+  await initial.props.action(new FormData());
+  index = 0;
+  const html = renderToStaticMarkup(exports.SubmitReportForm(props));
+  assert.ok(html.includes("Inspect current evidence"));
+  assert.ok(html.includes("Refresh report"));
+  assert.ok(!html.includes("Submit version 1"));
+});

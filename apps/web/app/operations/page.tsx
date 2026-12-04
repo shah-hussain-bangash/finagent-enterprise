@@ -36,12 +36,13 @@ export default async function Operations({ searchParams }: { searchParams: Promi
       {uncertainAction && <p className="warn" role="status">Check the recorded operation before another action. <a href="/operations">Reload operations</a></p>}
       {error && (error.status !== 403 || dashboard.data?.can_reconcile !== false) ? <ErrorState error={error} what="Operations" /> : null}
       {data && data.items.length === 0 ? <Empty>No operations need reconciliation.</Empty> : null}
+      {data && data.items.length > 0 && dashboard.data?.can_reconcile !== true && <p role="status">Reconciliation controls are unavailable. An authorized operator can record the verified outcome.</p>}
       {data?.items.map((o) => (
         <div key={o.operation_id} className="panel">
           <p><strong>{o.operation_type}</strong> to {o.target_system} - {o.status} after {o.attempts} attempt(s)
             ({o.last_error_code ?? "no code"}), updated <When iso={o.updated_at} />
             {o.run_id ? <> - <Link href={`/workflows/${o.run_id}`}>run {o.run_id.slice(0, 8)}</Link></> : null}</p>
-          {!uncertainAction && <form action={reconcile} className="stack">
+          {!uncertainAction && dashboard.data?.can_reconcile === true && <form action={reconcile} className="stack">
             <input type="hidden" name="operation_id" value={o.operation_id} />
             <fieldset>
               <legend>Verified outcome</legend>

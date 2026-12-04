@@ -3,6 +3,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { Empty, ErrorState, Flash } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { sessionIdentity } from "@/lib/session-identity";
 
 interface Version {
   policy_version_id: string; policy_key: string; title: string; version_label: string; effective_from: string;
@@ -13,7 +14,9 @@ interface Version {
 const NEXT: Record<string, string[]> = { DRAFT: ["approve", "revoke", "reindex"], APPROVED: ["retire", "revoke", "reindex"], RETIRED: ["revoke"] };
 
 export default async function PolicyAdmin({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  await requireSession();
+  const session = await requireSession();
+  const identity = await sessionIdentity(session);
+  const canPublish = identity?.permissions.includes("POLICY_PUBLISH") === true;
   const sp = await searchParams;
   const uncertainAction = typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:");
   const { data, error } = await load<{ items: Version[] }>("/api/v1/knowledge/policies");
@@ -22,7 +25,8 @@ export default async function PolicyAdmin({ searchParams }: { searchParams: Prom
       <h1 id="h">Policy administration</h1>
       <Flash ok={sp.ok} error={sp.error} />
       {uncertainAction && <p className="warn" role="status">Check the recorded policies before another action. <a href="/policies/admin">Reload policies</a></p>}
-      {!uncertainAction && <form action={syncPolicies} className="inline panel">
+      {!canPublish && <p>Policy changes require policy-publishing permission. The service enforces access and any required multi-factor verification.</p>}
+      {canPublish && !uncertainAction && <form action={syncPolicies} className="inline panel">
         <SubmitButton>Synchronise from the policy repository</SubmitButton>
         <span className="muted">New versions arrive as DRAFT and are never retrievable until approved.</span>
       </form>}
@@ -40,7 +44,7 @@ export default async function PolicyAdmin({ searchParams }: { searchParams: Prom
               <td>{v.approval_status} / {v.ingestion_status} ({v.active_chunks} chunks){v.status_reason ? <div className="muted">{v.status_reason}</div> : null}</td>
               <td>{v.classification}<div className="muted">{v.allowed_roles.join(", ")}</div></td>
               <td>
-                {!uncertainAction && (NEXT[v.approval_status] ?? []).length ? (
+                {canPublish && !uncertainAction && (NEXT[v.approval_status] ?? []).length ? (
                   <form action={policyLifecycle} className="stack">
                     <input type="hidden" name="version_id" value={v.policy_version_id} />
                     <label htmlFor={`a-${v.policy_version_id}`}>Action</label>

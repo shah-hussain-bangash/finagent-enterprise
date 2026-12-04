@@ -7,18 +7,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
-function page(path) {
+function page(path, canReconcile = true) {
   const mocks = {
     "next/link": { __esModule: true, default: ({ href, children }) => React.createElement("a", { href }, children) },
     "@/app/actions": { reconcile() {}, createDelegation() {}, revokeDelegation() {}, setFlag() {}, verifyAuthenticator() {}, sendEmailVerification() {}, confirmEmailVerification() {} },
     "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
     "@/components/OperationsDashboard": { OperationsDashboard: () => React.createElement("p", null, "Dashboard available") },
+    "@/components/CaseNoteRetentionPreview": { CaseNoteRetentionPreview: () => null },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => null, Flash: () => null, When: () => null },
     "@/lib/session": { requireSession: async () => {} },
     "@/lib/auth-config": { mobileEntryEnabled: () => false },
     "@/lib/api": { load: async (url) => {
       if (url.startsWith("/api/v1/operations")) return { data: { items: [{ operation_id: "operation-1", operation_type: "SYNTHETIC", target_system: "mock", status: "OUTCOME_UNCERTAIN", attempts: 1 }] }, error: null };
-      if (url.startsWith("/api/v1/reporting")) return { data: { can_reconcile: true }, error: null };
+      if (url.startsWith("/api/v1/reporting")) return canReconcile === null ? { data: null, error: { status: 503 } } : { data: { can_reconcile: canReconcile }, error: null };
       if (url.startsWith("/api/v1/admin")) return { data: { items: [{ delegation_id: "delegation-1", delegator_id: "person-a", delegate_id: "person-b", role: "ANALYST", active: true, revoked_at: null }] }, error: null };
       if (url.includes("/email/")) return { data: { email_verified: false, challenge_id: "challenge", grants_mfa: false }, error: null };
       return { data: { enrolled: true, mfa_satisfied: false }, error: null };
@@ -30,6 +31,15 @@ function page(path) {
   new Function("require", "exports", "module", code)((id) => id in mocks ? mocks[id] : require(id), exports, { exports });
   return exports.default;
 }
+
+test("operations hides reconciliation unless permission is confirmed", async () => {
+  for (const permission of [false, null]) {
+    const html = renderToStaticMarkup(await page("operations", permission)({ searchParams: Promise.resolve({}) }));
+    assert.ok(html.includes("SYNTHETIC"));
+    assert.ok(html.includes("Reconciliation controls are unavailable"));
+    assert.ok(!html.includes(">Record reconciliation</button>"));
+  }
+});
 
 for (const [path, preserved, action, reload] of [
   ["operations", "SYNTHETIC", "Record reconciliation", "Reload operations"],

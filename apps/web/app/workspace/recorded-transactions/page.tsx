@@ -124,6 +124,15 @@ export default async function RecordedTransactionsPage({ searchParams }: {
             return first - second;
           });
           const summary = summarizePosted(filtered);
+          const counterparties = new Map<string, number>();
+          let missingCounterparties = 0;
+          for (const row of filtered) {
+            if (typeof row.counterparty_ref === "string" && row.counterparty_ref.trim()) {
+              const reference = row.counterparty_ref.trim();
+              counterparties.set(reference, (counterparties.get(reference) ?? 0) + 1);
+            } else missingCounterparties++;
+          }
+          const counterpartyCounts = Array.from(counterparties.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
           const requestedPage = params.page_source === source.evidence_item_id && typeof params.page === "string" && /^[1-9]\d{0,6}$/.test(params.page) ? Number(params.page) : 1;
           const pageCount = Math.max(1, Math.ceil(filtered.length / ROWS_PER_PAGE));
           const currentPage = Math.min(requestedPage, pageCount);
@@ -142,6 +151,12 @@ export default async function RecordedTransactionsPage({ searchParams }: {
             <p>Calculated from readable filtered rows in this evidence source, including rows on other pages; not a balance or a risk assessment. Evidence may be incomplete.</p>
             {summary.totals.length ? <ul>{summary.totals.map((total) => <li key={`${total.currency}-${total.direction}`}>{total.currency} · {total.direction}: {total.amount} ({total.count} posted transaction(s))</li>)}</ul> : <p>No summarizable posted amounts match the filters.</p>}
             <p>Pending or reversed rows excluded: {summary.excluded}. Rows not summarized due to unrecognized status, currency, direction or amount: {summary.unrecognized}.</p>
+            <details><summary>Recorded counterparties ({counterparties.size})</summary>
+              <p>Counts include all readable filtered rows for this source, including other pages and all selected statuses. They do not establish ownership, identity or risk; sources may be incomplete or duplicated.</p>
+              {counterpartyCounts.length > 0 ? <ul>{counterpartyCounts.slice(0, 20).map(([reference, count]) => <li key={reference}>{reference}: {count} recorded transaction(s)</li>)}</ul> : <p>No counterparty references were returned in readable filtered rows.</p>}
+              {counterpartyCounts.length > 20 && <p>Showing the 20 most frequent references for this source.</p>}
+              <p>Readable filtered rows without a usable counterparty reference: {missingCounterparties}. Malformed rows are excluded.</p>
+            </details>
             {filtered.length === 0 ? <Empty>{rows.length ? "No recorded transactions match the selected filters." : malformedRows ? "No readable transaction records are available." : "This evidence source contains no transaction rows."}</Empty> :
               <div style={{ overflowX: "auto" }} role="region" aria-label={`Transactions for evidence source ${source.source_ref}`} tabIndex={0}><table><caption>Transactions from this evidence source</caption><thead><tr><th scope="col">Transaction</th><th scope="col">Booked</th><th scope="col">Counterparty</th><th scope="col">Direction</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
                 <tbody>{visibleRows.map((row, index) => <tr key={firstRow + index}><td>{displayValue(row.source_transaction_id)}</td><td>{displayValue(row.booking_time)}</td><td>{displayValue(row.counterparty_ref)}</td><td>{displayValue(row.direction)}</td><td>{displayValue(row.currency)} {displayValue(row.amount)}</td><td>{displayValue(row.status)}</td></tr>)}</tbody></table></div>}

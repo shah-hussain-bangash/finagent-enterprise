@@ -22,6 +22,16 @@ interface Detail {
   };
 }
 
+function describeDrift(code: string): string {
+  const separator = code.indexOf(":");
+  const kind = separator >= 0 ? code.slice(0, separator) : "";
+  const source = separator >= 0 ? code.slice(separator + 1) : code;
+  if (kind === "REMOVED") return `${source}: no longer in current evidence`;
+  if (kind === "CHANGED") return `${source}: content changed`;
+  if (kind === "NEW") return `${source}: added after the snapshot`;
+  return code;
+}
+
 export default async function ApprovalDetail({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
@@ -39,8 +49,10 @@ export default async function ApprovalDetail({ params, searchParams }: {
       <p><Link href={`/workspace/recorded-review?${new URLSearchParams({ case: d.case_id })}`}>Compare recorded report versions →</Link></p>
       <Flash ok={sp.ok} error={sp.error} />
       {d.evidence_drift.length ? (
-        <p role="alert" className="flash flash-error">Evidence changed after submission ({d.evidence_drift.join(", ")}).
-          Any decision will be refused and the submission invalidated.</p>
+        <div role="alert" className="flash flash-error"><p>Current evidence differs from the snapshot submitted for review.</p>
+          <ul>{d.evidence_drift.map((code, index) => <li key={`${code}-${index}`}>{describeDrift(code)}</li>)}</ul>
+          <p>{d.status === "PENDING" ? "A decision on this submission will be refused and the submission invalidated." : d.status === "INVALIDATED" ? "This submission has been invalidated." : "Check the recorded review status before taking further action."} <Link href={`/cases/${d.case_id}/evidence#current-evidence`}>Inspect current evidence →</Link></p>
+        </div>
       ) : null}
       {d.snapshot ? (
         <div className="panel">

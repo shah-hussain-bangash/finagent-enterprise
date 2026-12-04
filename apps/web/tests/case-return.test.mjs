@@ -16,14 +16,42 @@ test("case return accepts only canonical case screens", () => {
   }
 });
 
+test("case note returns preserve one valid note position without external destinations", () => {
+  for (const key of ["notes_focus", "notes_before"]) {
+    const path = `/cases/${id}?${key}=${id}`;
+    assert.equal(safeCaseReturn(path), path);
+    assert.equal(safeCaseReturn(`${path}&next=//evil.example`), null);
+    assert.equal(safeCaseReturn(`/cases/${id}?${key}=invalid`), null);
+    assert.equal(safeCaseReturn(`${path}&${key}=${id}`), null);
+  }
+});
+
 test("case return accepts only known workspace views with a single case", () => {
-  for (const page of ["case-overview", "evidence-briefing", "recorded-transactions", "recorded-risk",
+  for (const page of ["case-overview", "customer-intelligence", "evidence-briefing", "recorded-transactions", "recorded-sanctions", "recorded-risk",
     "recorded-review", "recorded-provenance", "recorded-monitor", "snapshot-selection"]) {
     const path = `/workspace/${page}?case=${id}`;
     assert.equal(safeCaseReturn(path), path);
     assert.equal(safeCaseReturn(`${path}&next=//evil.example`), null);
   }
   assert.equal(safeCaseReturn(`/workspace/unknown?case=${id}`), null);
+});
+
+test("queue and inbox returns preserve only validated filters", () => {
+  assert.equal(safeCaseReturn("/cases?status=ASSIGNED&assigned_to_me=true"), "/cases?status=ASSIGNED&assigned_to_me=true");
+  assert.equal(safeCaseReturn("/cases?assigned_to_me=false"), null);
+  assert.equal(safeCaseReturn("/cases?assigned_to_me=true&assigned_to_me=true"), null);
+  assert.equal(safeCaseReturn("/alerts/inbox"), "/alerts/inbox");
+  assert.equal(safeCaseReturn("/alerts/inbox?alert_type=TM_STRUCTURING"), "/alerts/inbox?alert_type=TM_STRUCTURING");
+  assert.equal(safeCaseReturn("/alerts/inbox?alert_type=TM_STRUCTURING&status=ASSIGNED"), "/alerts/inbox?alert_type=TM_STRUCTURING&status=ASSIGNED");
+  assert.equal(safeCaseReturn("/alerts/inbox?status=INVALID"), null);
+  assert.equal(safeCaseReturn("/alerts/inbox?alert_type=TM_STRUCTURING&status=ASSIGNED&priority=HIGH"), "/alerts/inbox?alert_type=TM_STRUCTURING&status=ASSIGNED&priority=HIGH");
+  assert.equal(safeCaseReturn("/alerts/inbox?priority=INVALID"), null);
+  assert.equal(safeCaseReturn("/alerts/inbox?status=ASSIGNED&assigned_to_me=true"), "/alerts/inbox?status=ASSIGNED&assigned_to_me=true");
+  assert.equal(safeCaseReturn("/alerts/inbox?assigned_to_me=false"), null);
+  assert.equal(safeCaseReturn("/alerts/inbox?assigned_to_me=true&assigned_to_me=true"), null);
+  for (const suffix of ["alert_type=BAD%21", "alert_type=ONE&alert_type=TWO", "alert_type=ONE&next=//evil.example", "cursor=opaque"]) {
+    assert.equal(safeCaseReturn(`/alerts/inbox?${suffix}`), null);
+  }
 });
 
 test("case return rejects external, encoded and non-case destinations", () => {
@@ -63,4 +91,6 @@ test("document return paths preserve validated filters and reject unsafe nested 
   assert.equal(safeCaseReturn(`/documents/${id}?fields_page=0`), null);
   assert.equal(safeCaseReturn(`/cases/${id}/evidence/${id}?item=${id}`), `/cases/${id}/evidence/${id}?item=${id}`);
   assert.equal(safeCaseReturn(`/cases/${id}/evidence/${id}?item=invalid`), null);
+  assert.equal(safeCaseReturn(`/cases/${id}/evidence?item=${id}`), `/cases/${id}/evidence?item=${id}`);
+  assert.equal(safeCaseReturn(`/cases/${id}/evidence?item=${id}&next=//evil.example`), null);
 });

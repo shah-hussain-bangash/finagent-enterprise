@@ -8,6 +8,7 @@ with a hard byte counter, so a missing or false Content-Length cannot bypass the
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
@@ -20,6 +21,7 @@ from finagent.api.deps import AppSettings, Factory, IdempotencyKey, Principal, c
 from finagent.core.errors import AppError, ErrorCode, not_found
 from finagent.database.session import transaction
 from finagent.security.authorization.policy import Permission, require
+from finagent.services.audit_service import writer as audit
 from finagent.services.case_service.queries import load_scoped_case
 from finagent.services.case_service.transitions import Actor
 from finagent.services.document_service import corrections, downloads, ingest
@@ -30,7 +32,7 @@ from finagent.services.evidence_service import conflicts as conflict_service
 from finagent.services.evidence_service import queries as evidence_queries
 from finagent.services.evidence_service.conflicts import ConflictResolution
 from finagent.services.evidence_service.queries import snapshot_view
-from finagent.services.evidence_service.search import search_current_evidence
+from finagent.services.evidence_service.search import MAX_ITEMS, search_current_evidence
 from finagent.services.evidence_service.snapshots import create_snapshot
 
 evidence = APIRouter(prefix="/api/v1")
@@ -209,15 +211,27 @@ def list_case_documents(
 
 @evidence.get("/cases/{case_id}/evidence", tags=["evidence"])
 def get_case_evidence(
-    case_id: str, ctx: Principal, factory: Factory, settings: AppSettings
+    case_id: str, ctx: Principal, factory: Factory, settings: AppSettings, include_content: bool = True
 ) -> dict[str, Any]:
     with transaction(factory) as s:
-        return evidence_queries.case_evidence(s, ctx, case_id, _max_age(settings))
+        return evidence_queries.case_evidence(
+            s, ctx, case_id, _max_age(settings), include_content=include_content
+        )
 
 
 class EvidenceSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     query: str = Field(min_length=3, max_length=80)
+    source_type: (
+        Literal[
+            "CUSTOMER_PROFILE",
+            "TRANSACTIONS",
+            "KYC_DOCUMENT_LIST",
+            "SANCTIONS_SUMMARY",
+            "DOCUMENT_EXTRACTION",
+        ]
+        | None
+    ) = None
 
     @field_validator("query")
     @classmethod
@@ -235,13 +249,25 @@ def search_case_evidence(
     request: Request,
     ctx: Principal,
     factory: Factory,
-    settings: AppSettings,
 ) -> dict[str, Any]:
     """Literal retrieval from current evidence under the existing case-read scope."""
     charge(request, ctx, 3)
     with transaction(factory) as s:
-        authorized = evidence_queries.case_evidence(s, ctx, case_id, _max_age(settings))
-        return search_current_evidence(authorized, body.query)
+        authorized = evidence_queries.search_evidence(s, ctx, case_id, MAX_ITEMS + 1, body.source_type)
+        result = search_current_evidence(authorized, body.query)
+        audit.record(
+            s,
+            tenant_id=ctx.tenant_id,
+            action="CASE_EVIDENCE_SEARCHED",
+            object_type="case",
+            object_id=authorized["case_id"],
+            outcome="SUCCESS",
+            actor_principal_id=ctx.principal_id,
+            actor_kind=ctx.kind.value,
+            case_id=uuid.UUID(authorized["case_id"]),
+            details={"returned_count": len(result["matches"]), "search_limited": result["search_limited"]},
+        )
+        return result
 
 
 @evidence.get("/cases/{case_id}/snapshots", tags=["evidence"])

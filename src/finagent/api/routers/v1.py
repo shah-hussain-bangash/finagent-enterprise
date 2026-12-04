@@ -5,20 +5,22 @@ Remaining endpoints from prompt §22 are added in later phases.
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
-from finagent.api.deps import AppSettings, Factory, IdempotencyKey, IfMatch, Principal
+from finagent.api.deps import AppSettings, Factory, IdempotencyKey, IfMatch, Principal, charge
 from finagent.core.errors import AppError, ErrorCode, not_found
 from finagent.database.session import transaction
 from finagent.security.authorization.policy import Permission
 from finagent.services.audit_service import queries as audit_queries
 from finagent.services.case_service import commands as case_commands
 from finagent.services.case_service import escalation, reopening
+from finagent.services.case_service import notes as case_notes
 from finagent.services.case_service import queries as case_queries
 from finagent.services.case_service.commands import AssignmentRequest, CasePatch
 from finagent.services.case_service.contracts import AlertEnvelope
@@ -26,6 +28,67 @@ from finagent.services.case_service.intake import ingest_alert
 
 health = APIRouter(tags=["health"])
 api = APIRouter(prefix="/api/v1")
+
+
+class CaseNoteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    note_id: uuid.UUID
+    body: str = Field(min_length=1, max_length=4000)
+    follow_up_to: uuid.UUID | None = None
+
+
+class CaseNoteSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    query: str = Field(min_length=3, max_length=80)
+
+
+@api.post("/cases/{case_id}/notes/search", tags=["cases"])
+def search_case_notes(
+    case_id: str, body: CaseNoteSearchRequest, request: Request, ctx: Principal, factory: Factory
+) -> dict[str, Any]:
+    charge(request, ctx, 3)
+    with transaction(factory) as session:
+        denied = case_notes.check_permission(session, ctx, Permission.CASE_READ, "search")
+        result = case_notes.search_notes(session, ctx, case_id, body.query) if denied is None else None
+    if denied is not None:
+        raise denied
+    if result is None:
+        raise not_found()
+    return result
+
+
+@api.get("/cases/{case_id}/notes", tags=["cases"])
+def get_case_notes(
+    case_id: str,
+    ctx: Principal,
+    factory: Factory,
+    before: uuid.UUID | None = None,
+    at: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    with transaction(factory) as session:
+        denied = case_notes.check_permission(session, ctx, Permission.CASE_READ, "read")
+        result = case_notes.list_notes(session, ctx, case_id, before, at) if denied is None else None
+    if denied is not None:
+        raise denied
+    if result is None:
+        raise not_found()
+    return result
+
+
+@api.post("/cases/{case_id}/notes", tags=["cases"], status_code=201)
+def post_case_note(case_id: str, body: CaseNoteRequest, ctx: Principal, factory: Factory) -> dict[str, Any]:
+    with transaction(factory) as session:
+        denied = case_notes.check_permission(session, ctx, Permission.CASE_UPDATE, "write")
+        result = (
+            case_notes.add_note(session, ctx, case_id, body.note_id, body.body, body.follow_up_to)
+            if denied is None
+            else None
+        )
+    if denied is not None:
+        raise denied
+    if result is None:
+        raise not_found()
+    return result
 
 
 @health.get("/health/live")
@@ -60,16 +123,19 @@ def get_cases(
     status: str | None = None,
     priority: str | None = None,
     case_ref: str | None = None,
+    assigned_to_me: bool = False,
+    alert_type: str | None = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> dict[str, Any]:
     page = min(limit or settings.page_size_default, settings.page_size_max)
     with transaction(factory) as session:
         result = case_queries.list_cases(
-            session, ctx, limit=page, status=status, priority=priority, case_ref=case_ref, cursor=cursor
+            session, ctx, limit=page, status=status, priority=priority, case_ref=case_ref,
+            assigned_to_me=assigned_to_me, alert_type=alert_type, cursor=cursor
         )
-    if priority is not None or case_ref is not None:
-        result["applied_filters"] = {"priority": priority, "case_ref": case_ref}
+    if priority is not None or case_ref is not None or assigned_to_me or alert_type is not None:
+        result["applied_filters"] = {"priority": priority, "case_ref": case_ref, "assigned_to_me": assigned_to_me, "alert_type": alert_type}
     return result
 
 
@@ -82,6 +148,17 @@ def get_case(case_id: str, ctx: Principal, factory: Factory, response: Response)
     # UI hints come from the authenticated principal, never a submitted role or subject.
     can_reopen = detail["status"] == "COMPLETED" and Permission.CASE_ASSIGN in ctx.permissions
     detail["can_reopen"] = can_reopen
+    detail["can_add_notes"] = (
+        detail["status"] not in {"COMPLETED", "CANCELLED"}
+        and Permission.CASE_UPDATE in ctx.permissions
+        and (Permission.CASE_UPDATE not in ctx.step_up or ctx.mfa_satisfied)
+    )
+    detail["notes_require_mfa"] = (
+        detail["status"] not in {"COMPLETED", "CANCELLED"}
+        and Permission.CASE_UPDATE in ctx.permissions
+        and Permission.CASE_UPDATE in ctx.step_up
+        and not ctx.mfa_satisfied
+    )
     detail["can_reassign"] = (
         detail["status"] not in {"COMPLETED", "CANCELLED"} and Permission.CASE_ASSIGN in ctx.permissions
     )

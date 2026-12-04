@@ -1,4 +1,5 @@
 import { createDelegation, revokeDelegation, setFlag } from "@/app/actions";
+import { CaseNoteRetentionPreview } from "@/components/CaseNoteRetentionPreview";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Empty, ErrorState, Flash, When } from "@/components/ui";
 import { load } from "@/lib/api";
@@ -23,6 +24,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       <p className="muted">Tenant administrators only (MFA). Administration grants no access to case content.</p>
       <Flash ok={sp.ok} error={sp.error} />
       {uncertainAction && <p className="warn" role="status">Check the recorded administration state before another action. <a href="/admin">Reload administration</a></p>}
+      <CaseNoteRetentionPreview />
       <div className="panel">
         <h2>Downstream case-status write</h2>
         <p>The ONLY business write in Release 1. It also requires the deployment setting; both are OFF by default (DATA-D06).</p>

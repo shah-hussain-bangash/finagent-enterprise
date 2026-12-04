@@ -1,0 +1,26 @@
+"use client";
+
+import { useState } from "react";
+import { addCaseNote } from "@/app/actions";
+import { SubmitButton } from "@/components/SubmitButton";
+
+export function CaseNoteForm({caseId, noteId, previousNotes = []}: {caseId: string; noteId: string; previousNotes?: {note_id: string; created_at: string; body: string | null}[]}) {
+  const [result, setResult] = useState<{ok: boolean; message: string; uncertain?: boolean} | null>(null);
+  async function submit(form: FormData) {
+    try { setResult(await addCaseNote(form)); }
+    catch { setResult({ok: false, uncertain: true, message: "The outcome is unknown. Refresh the case and check the notes before trying again."}); }
+  }
+  return <form action={submit} className="panel">
+    <input type="hidden" name="case_id" value={caseId} /><input type="hidden" name="note_id" value={noteId} />
+    {previousNotes.length > 0 && <><label htmlFor="case-note-followup">Follow-up to (optional)</label><select id="case-note-followup" name="follow_up_to" defaultValue=""><option value="">New note</option>{previousNotes.map((note) => {
+      const excerpt = note.body?.replace(/\s+/g, " ").trim();
+      const characters = Array.from(excerpt || "Note content unavailable");
+      const label = characters.slice(0, 80).join("") + (characters.length > 80 ? "…" : "");
+      return <option key={note.note_id} value={note.note_id}>{label} · {note.note_id.slice(0, 8)} · {note.created_at}</option>;
+    })}</select><p>To follow up on an older note, open its history page first.</p></>}
+    <label htmlFor="case-note-body">Analyst note</label>
+    <textarea id="case-note-body" name="body" required minLength={1} maxLength={4000} />
+    {!result?.ok && !result?.uncertain && <SubmitButton>Record note</SubmitButton>}
+    {result && <p role={result.ok ? "status" : "alert"}>{result.message} {(result.ok || result.uncertain) && <a href={`/cases/${caseId}#case-notes`} onClick={(event) => { event.preventDefault(); window.location.assign(`/cases/${caseId}?notes_refresh=${Date.now()}#case-notes`); }}>Refresh case notes</a>}</p>}
+  </form>;
+}

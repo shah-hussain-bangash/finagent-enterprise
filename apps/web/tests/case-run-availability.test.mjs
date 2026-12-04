@@ -15,13 +15,15 @@ function loadPage(runResult) {
     "@/lib/case-return": { safeCaseReturn: () => null },
     "@/components/CaseAssignmentForm": { CaseAssignmentForm: () => null },
     "@/components/CasePriorityForm": { CasePriorityForm: () => null },
+    "@/components/CaseNoteForm": { CaseNoteForm: () => null },
+    "@/components/CaseNoteSearch": { CaseNoteSearch: () => null },
     "next/link": { __esModule: true, default: ({ href, children }) => React.createElement("a", { href }, children) },
     "@/app/actions": { reopenCase() {}, resumeRun() {}, startInvestigation() {}, updateCase() {} },
     "@/components/StatusBadge": { StatusBadge: () => null },
     "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => React.createElement("p", null, "Runs unavailable"), Field: ({ children }) => React.createElement("div", null, children), Flash: () => null, Tabs: () => null, When: () => null },
     "@/lib/session": { requireSession: async () => {} },
-    "@/lib/api": { load: async (path) => path.endsWith("/workflows") ? runResult : { data: { case_id: caseId, status: "INVESTIGATING", can_change_block_status: true, alert: { subject_refs: [] }, timeline: [] }, error: null } },
+    "@/lib/api": { load: async (path) => path.endsWith("/workflows") ? runResult : path.includes("/notes") ? {data: {items: [], has_more: false, next_before: null}, error: null} : { data: { case_id: caseId, status: "INVESTIGATING", can_change_block_status: true, alert: { subject_refs: [] }, timeline: [] }, error: null } },
   };
   mocks["@/components/StartInvestigationForm"] = loadComponent("StartInvestigationForm", mocks);
   mocks["@/components/ReopenCaseForm"] = loadComponent("ReopenCaseForm", mocks);
