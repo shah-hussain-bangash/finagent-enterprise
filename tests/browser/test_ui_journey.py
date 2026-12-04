@@ -21,6 +21,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -222,6 +223,32 @@ def test_case_page_is_restored_after_synthetic_sign_in(stack, client, token):  #
             page.get_by_role("button", name="Sign in").click()
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/evidence")
             expect(page.locator("main")).to_contain_text("Evidence")
+        finally:
+            browser.close()
+
+
+def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # type: ignore[no-untyped-def]
+    from playwright.sync_api import expect, sync_playwright
+
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    inbox = "/alerts/inbox?status=ASSIGNED"
+    case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.goto(f"{stack['web']}{case_path}")
+            expect(page).to_have_url(re.compile(r"/signin\?"))
+            page.get_by_label("Synthetic identity").select_option(analyst)
+            page.get_by_role("button", name="Sign in").click()
+            expect(page).to_have_url(f"{stack['web']}{case_path}")
+            back = page.get_by_role("link", name="Back to alert inbox")
+            expect(back).to_have_attribute("href", inbox)
+            back.click()
+            expect(page).to_have_url(f"{stack['web']}{inbox}")
+            expect(page.get_by_label("Case status", exact=True)).to_have_value("ASSIGNED")
+            expect(page.get_by_role("link", name=case_id[:8])).to_be_visible()
         finally:
             browser.close()
 
