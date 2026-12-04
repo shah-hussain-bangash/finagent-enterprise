@@ -1,5 +1,7 @@
 # FinAgent Enterprise
 
+[![FinAgent CI](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/workflows/ci.yml)
+
 ## Live FinAgent demo
 
 [Open the FinAgent synthetic demo](https://finagent-enterprise-synthetic-preview.onrender.com/)
