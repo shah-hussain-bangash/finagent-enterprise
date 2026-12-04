@@ -12,7 +12,7 @@ const caseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 function loadPage(runResult) {
   const mocks = {
     "@/lib/case-navigation": { caseUpdatePath: (id, _queue, kind, message) => `/cases/${id}?${kind}=${encodeURIComponent(message)}` },
-    "@/lib/case-return": { safeCaseReturn: () => null },
+    "@/lib/case-return": { safeCaseReturn: (value) => value === "/alerts/inbox?status=ASSIGNED" ? value : null },
     "@/components/CaseAssignmentForm": { CaseAssignmentForm: () => null },
     "@/components/CasePriorityForm": { CasePriorityForm: () => null },
     "@/components/CaseNoteForm": { CaseNoteForm: () => null },
@@ -69,4 +69,13 @@ test("an interrupted action also blocks resuming an active investigation", async
   assert.ok(html.includes("WAITING_EVIDENCE"));
   assert.ok(!html.includes("Evidence supplied - continue"));
   assert.ok(html.includes("Reload case"));
+});
+
+test("case overview returns to the filtered alert inbox and rejects an unsafe return link", async () => {
+  const inbox = await render({ data: { items: [] }, error: null }, { queue: "/alerts/inbox?status=ASSIGNED" });
+  assert.ok(inbox.includes('href="/alerts/inbox?status=ASSIGNED"'));
+  assert.ok(inbox.includes("Back to alert inbox"));
+  const unsafe = await render({ data: { items: [] }, error: null }, { queue: "//example.com" });
+  assert.ok(unsafe.includes('href="/cases"'));
+  assert.ok(unsafe.includes("Back to case queue"));
 });

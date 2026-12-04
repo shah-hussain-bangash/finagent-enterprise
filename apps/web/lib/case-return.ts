@@ -70,7 +70,7 @@ function safeQueueReturn(value: string): string | null {
 
 function safeAlertInboxReturn(value: string): string | null {
   if (value === "/alerts/inbox") return value;
-  if (value.length > 128 || !value.startsWith("/alerts/inbox?")) return null;
+  if (value.length > 256 || !value.startsWith("/alerts/inbox?")) return null;
   const query = new URLSearchParams(value.slice("/alerts/inbox?".length));
   const keys = [...query.keys()];
   if (!keys.length || keys.some(key => !["alert_type", "status", "priority", "assigned_to_me"].includes(key) || query.getAll(key).length !== 1)) return null;

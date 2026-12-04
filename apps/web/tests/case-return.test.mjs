@@ -49,6 +49,9 @@ test("queue and inbox returns preserve only validated filters", () => {
   assert.equal(safeCaseReturn("/alerts/inbox?status=ASSIGNED&assigned_to_me=true"), "/alerts/inbox?status=ASSIGNED&assigned_to_me=true");
   assert.equal(safeCaseReturn("/alerts/inbox?assigned_to_me=false"), null);
   assert.equal(safeCaseReturn("/alerts/inbox?assigned_to_me=true&assigned_to_me=true"), null);
+  const maxType = "A".repeat(64);
+  const fullInbox = `/alerts/inbox?alert_type=${maxType}&status=AWAITING_REVIEW&priority=URGENT&assigned_to_me=true`;
+  assert.equal(safeCaseReturn(fullInbox), fullInbox);
   for (const suffix of ["alert_type=BAD%21", "alert_type=ONE&alert_type=TWO", "alert_type=ONE&next=//evil.example", "cursor=opaque"]) {
     assert.equal(safeCaseReturn(`/alerts/inbox?${suffix}`), null);
   }

@@ -66,7 +66,8 @@ export default async function CaseOverview({ params, searchParams }: {
   const returnPath = `/cases/${id}${focus ? `?notes_focus=${focus}` : before ? `?notes_before=${before}` : ""}`;
   await requireSession(returnPath);
   const requestedQueue = safeCaseReturn(sp.queue);
-  const queueHref = requestedQueue === "/cases" || requestedQueue?.startsWith("/cases?") ? requestedQueue : "/cases";
+  const isInbox = requestedQueue === "/alerts/inbox" || requestedQueue?.startsWith("/alerts/inbox?");
+  const queueHref = requestedQueue === "/cases" || requestedQueue?.startsWith("/cases?") || isInbox ? requestedQueue! : "/cases";
   const conflict = typeof sp.error === "string" && sp.error.startsWith("VERSION_CONFLICT:");
   const uncertainAction = conflict || (typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:"));
   const { data: c, error } = await load<CaseDetail>(`/api/v1/cases/${id}`, returnPath);
@@ -81,7 +82,7 @@ export default async function CaseOverview({ params, searchParams }: {
         <p className="portal-eyebrow">INVESTIGATION / CASE OVERVIEW</p>
         <h1 id="h">Case {c.case_id.slice(0, 8)} <StatusBadge status={c.status} /></h1>
         <p>Review the case details, investigation runs and recorded activity.</p>
-        <div className="case-heading-links"><Link href={queueHref}>← Back to case queue</Link><Link href={`/workspace/case-overview?${new URLSearchParams({ case: c.case_id })}`}>Open connected investigation overview →</Link></div>
+        <div className="case-heading-links"><Link href={queueHref}>← Back to {isInbox ? "alert inbox" : "case queue"}</Link><Link href={`/workspace/case-overview?${new URLSearchParams({ case: c.case_id })}`}>Open connected investigation overview →</Link></div>
       </header>
       <Tabs caseId={id} active="" />
       <Flash ok={sp.ok} error={sp.error} />

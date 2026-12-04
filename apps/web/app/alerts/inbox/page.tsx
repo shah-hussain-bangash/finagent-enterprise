@@ -65,7 +65,7 @@ export default async function AlertInbox({ searchParams }: { searchParams: Promi
       <thead><tr><th scope="col">Alert reference</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Case</th><th scope="col">Case status</th><th scope="col">Case created</th></tr></thead>
       <tbody>{page.items.map(item => <tr key={item.case_id}>
         <td>{item.source_alert_id}</td><td>{item.alert_type}</td><td>{item.source_system}</td>
-        <td><Link href={`/cases/${item.case_id}`}>{item.case_id.slice(0, 8)}</Link></td>
+        <td><Link href={`/cases/${item.case_id}?${new URLSearchParams({ queue: returnTo })}`}>{item.case_id.slice(0, 8)}</Link></td>
         <td><StatusBadge status={item.status} /></td><td><When iso={item.created_at} /></td>
       </tr>)}</tbody>
     </table></div>}

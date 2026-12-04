@@ -29,7 +29,7 @@ test("inbox uses scoped cases, explains limitations, and preserves pagination", 
   assert.deepEqual(calls, ["session", "previous"]);
   assert.ok(html.includes("Alerts without an accessible case and intake failures are not shown"));
   assert.ok(html.includes("alert-1"));
-  assert.ok(html.includes('href="/cases/12345678-example"'));
+  assert.ok(html.includes('href="/cases/12345678-example?queue=%2Falerts%2Finbox"'));
   assert.ok(html.includes('href="/alerts/inbox?cursor=next+%2F%2B"'));
 });
 
@@ -85,6 +85,13 @@ test("case status and alert type remain together during paging", async () => {
   const invalid = renderToStaticMarkup(await page({items: [], next_cursor: null}, calls)({searchParams: Promise.resolve({status: "UNKNOWN"})}));
   assert.deepEqual(calls, ["session"]);
   assert.ok(invalid.includes("selected case status is invalid"));
+});
+
+test("case links retain validated inbox filters without retaining the page cursor", async () => {
+  const item = { case_id: "12345678-example", source_alert_id: "alert-1", alert_type: "TM_STRUCTURING", source_system: "mock", status: "ASSIGNED", created_at: "2026-01-01" };
+  const html = renderToStaticMarkup(await page({ items: [item], next_cursor: null, applied_filters: { alert_type: "TM_STRUCTURING", status: "ASSIGNED" } }, [])({ searchParams: Promise.resolve({ alert_type: "TM_STRUCTURING", status: "ASSIGNED", cursor: "old" }) }));
+  assert.ok(html.includes('queue=%2Falerts%2Finbox%3Falert_type%3DTM_STRUCTURING%26status%3DASSIGNED'));
+  assert.ok(!html.includes('cursor%3Dold'));
 });
 
 test("repeated inbox filters never fall back to an unfiltered alert list", async () => {
