@@ -1,26 +1,25 @@
 # FinAgent Enterprise
 
+[![FinAgent CI](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/workflows/ci.yml)
+
+## Live FinAgent demo
+
+[Open the FinAgent synthetic demo](https://finagent-enterprise-synthetic-preview.onrender.com/)
+
+Use these **public sample credentials** to explore the sign-in screen and enter the demo portal:
+
+- **Username:** `demo.analyst`
+- **Password:** `FinAgent-Demo-2026`
+
+The credentials are checked in the browser for demonstration only and **do not secure the site**. The preview uses synthetic examples; it has no real account authentication, connected case data, saved decisions or live AI. Do not enter real passwords or customer information. The preview's source is on the [demo/render-synthetic branch](https://github.com/shah-hussain-bangash/finagent-enterprise/tree/demo/render-synthetic/render-demo).
+
+**Start here for the CI-tested baseline:** Follow the [setup at `6c0bb87`](https://github.com/shah-hussain-bangash/finagent-enterprise/blob/6c0bb8714e8f4abe991712692b01cffbd32bb73f/README.md#run-locally), the [synthetic investigation walkthrough](https://github.com/shah-hussain-bangash/finagent-enterprise/blob/6c0bb8714e8f4abe991712692b01cffbd32bb73f/docs/workspace-demo-walkthrough.md), and the [five successful CI jobs](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44917079385) for that revision. [Later portal previews](#finagent-portal-screenshots) show separate development work.
+
 **Human-reviewed AML investigations · Evidence provenance · Governed AI · Enterprise architecture**
 
-### FinAgent interface
+![FinAgent Enterprise sign-in screen with a synthetic demo identity selector](docs/07-case-study/assets/finagent-sign-in.jpg)
 
-**Portal overview** — the synthetic analyst dashboard and current development priorities.
-
-![FinAgent portal overview showing investigation navigation and development priorities](docs/07-case-study/images/portal-overview-2026-11-26.png)
-
-**Capability map** — a structured view of the planned end-to-end product scope.
-
-![FinAgent capability map showing financial investigation capability areas and remaining work](docs/07-case-study/images/capability-map-2026-11-26.png)
-
-**Analyst workspace preview** — illustrative investigation and oversight interfaces.
-
-![FinAgent analyst workspace preview with investigation and oversight navigation](docs/07-case-study/images/analyst-workspace-2026-11-26.png)
-
-*Local development screenshots captured on 26 November 2026 using synthetic data. Some screens reflect local work not yet included in this branch. Capability and improvement cards describe planned work; workspace previews do not perform production actions.*
-
-![FinAgent illustration: an investigation network, evidence documents and a security shield](apps/web/public/investigation-hero.png)
-
-*Investigation portal artwork. The illustration is not a screenshot or a depiction of live banking data.*
+*Local development sign-in preview using synthetic demo identities.*
 
 **Featured case study:** [Architecting evidence-linked AI investigations with independent human review](docs/07-case-study/08-CASE-STUDY.md) — architecture decisions, governed AI, security, recovery, current engineering evidence and the cloud delivery roadmap.
 
@@ -36,7 +35,53 @@ FinAgent is an enterprise AI engineering portfolio project exploring how analyst
 
 > This is not a deployed bank product, a regulatory certification, or an autonomous system for deciding guilt. Local evidence and passing tests apply to the tested version and environment. Live-provider verification, independent assessment, and production acceptance remain open.
 
-**Start here:** [Synthetic investigation walkthrough](docs/workspace-demo-walkthrough.md) · [Architecture-to-code map](docs/02-system-architecture/06-ARCHITECTURE-TO-CODE-MAP.md) · [Synthetic acceptance record](docs/05-testing-evidence/14-SYNTHETIC-ACCEPTANCE-RECORD.md) · [Latest verified branch CI · `a6c157b`](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45394113664) · [Verified main-branch CI · `6c0bb87`](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44917079385)
+**Additional documentation:** [Synthetic investigation walkthrough](docs/workspace-demo-walkthrough.md) · [Architecture-to-code map](docs/02-system-architecture/06-ARCHITECTURE-TO-CODE-MAP.md) · [Current status and release evidence](docs/05-testing-evidence/13-CURRENT-STATUS-AND-RELEASE-EVIDENCE.md) · [Verified main-branch CI · `6c0bb87` · 21 November 2026](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44917079385) · [Earlier CI baseline](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44532646751)
+
+## FinAgent portal screenshots
+
+Local design screenshots captured on 26 November 2026 with synthetic data. They show development work from the update branch, including planned capabilities and preview controls.
+
+### Enterprise portal
+
+![Updated FinAgent Enterprise portal with investigation navigation and development priorities](docs/07-case-study/images/portal-overview-2026-11-26.png)
+
+The updated portal shows the investigation entry points and current development priorities.
+
+### Analyst workspace
+
+![Updated FinAgent analyst workspace with investigation and oversight navigation](docs/07-case-study/images/analyst-workspace-2026-11-26.png)
+
+The workspace preview shows sample investigation and oversight tools.
+
+
+## Capability development roadmap
+
+![FinAgent roadmap depicting 20 capability areas](docs/07-case-study/images/finagent-20-capabilities-roadmap.png)
+
+The image is an illustrative roadmap, not a claim that these capabilities are complete or production-ready. Existing, partially implemented and planned work are included. The live Render site is a synthetic preview.
+
+| # | Capability area | Remaining work |
+|---|---|---|
+| 01 | Portal experience | Complete consistent screens, accessibility and realistic-volume checks. |
+| 02 | Alert intake | Connect approved alert sources and complete intake recovery. |
+| 03 | Case queue and assignment | Complete assignment and workload workflows and validate at scale. |
+| 04 | Investigation workflow | Complete analyst, reviewer and supervisor journeys, rework and recovery. |
+| 05 | Customer context | Connect approved customer and ownership sources and validate freshness. |
+| 06 | Transactions | Connect approved sources and handle large volumes, reversals and duplicates. |
+| 07 | Risk analysis | Complete rule governance and validate against approved data sources. |
+| 08 | Evidence management | Complete source coverage, provenance, conflicts and report links. |
+| 09 | Documents and provenance | Complete approved scanning, storage and lifecycle controls. |
+| 10 | AI and bilingual evidence | Connect authorized assistant, citations and bilingual workflows. |
+| 11 | Reports | Complete report versioning journeys, recovery and acceptance. |
+| 12 | Independent review | Complete reviewer journeys and institution-approved review rules. |
+| 13 | Escalations and notifications | Complete ownership, service-level rules and notification delivery. |
+| 14 | Supervisor and operations | Complete supervisor workflows and operational acceptance. |
+| 15 | Identity and access | Validate identity providers, permissions and multi-factor controls. |
+| 16 | Audit and governance | Complete retention, legal holds and institutional governance. |
+| 17 | AI evaluation and release | Complete datasets, monitoring, release decisions and rollback. |
+| 18 | Integrations and data | Implement and validate approved adapters, data contracts and controls. |
+| 19 | Security and resilience | Complete independent assessment, monitoring, backup and recovery. |
+| 20 | Testing and acceptance | Complete end-to-end, accessibility, performance and recovery checks and institutional approval. |
 
 ## Business problem
 
@@ -127,15 +172,9 @@ The [engineering handbook](docs/06-engineering-devops/05-ENGINEERING-HANDBOOK.md
 
 ## Verification and evidence
 
-On **24 November 2026**, [run #77](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45394113664) passed all seven jobs at branch revision [`a6c157b`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/a6c157b8d059fdc1ac93cbaa3d158050395c7ebf). Its browser job passed **17 synthetic scenarios**, including an analyst and independent reviewer completing an investigation and separate recovery checks for an accepted report withdrawal and workflow cancellation after simulated gateway errors. The test suite verifies recorded report versions and evidence references. The CI run built images without publishing or signing them. This evidence applies to that revision and synthetic environment; it is not production or live-provider acceptance.
-
 On **19 November 2026**, GitHub Actions run [#16](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44532646751) for main-branch commit [`a09dd9f`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/a09dd9f144eea0612b3268ec50ef2b68c160c456) reported success for all five jobs. The release-blocker selection reported 343 passed and 392 deselected; the full-suite invocation reported 724 passed and 11 deselected. The mutation check caught 82 of its 82 defined mutations. Deselected tests were not run in those invocations. This is evidence for that commit and synthetic CI environment; later changes require their own verification.
 
-On **23 November 2026**, [run #62](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45165370460) passed all seven jobs for integration-branch revision [`54b2936`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/54b2936a40e4faf1bef67e5c862ce39b4f99ae24). Its browser job passed nine synthetic scenarios, including keyboard navigation and recovery after a case update's response was lost; integration, selected security-control mutation checks and container image builds also passed. The browser job uploaded its test report as an artifact. The images were built without being published or signed. This result belongs to that branch and revision, and does not establish a production deployment or acceptance.
-
-On **24 November 2026**, [run #68](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45354786714) passed all seven jobs for integration-branch revision [`f70ec41`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/f70ec4197ca8add231ac35017b1a470e5d20ff9f). Ten synthetic browser scenarios passed, including a single case that recovers an uncertain update and continues through evidence review, report submission and independent approval. The test verifies the reviewed version, snapshot and evidence references; it later reopens the case. See the [acceptance record](docs/05-testing-evidence/14-SYNTHETIC-ACCEPTANCE-RECORD.md) for scope and reproduction. This is evidence for the tested revision, not production acceptance.
-
-| CI job | What run #16 checked | Scope limit |
+| CI job | What that run checked | Scope limit |
 |---|---|---|
 | Quality | Python lint and type checks, unit tests, API and event-contract drift | Does not establish production behavior |
 | Security | Repository security task and secret-scan step | Not an independent penetration test or a guarantee that all secrets are absent |
@@ -202,3 +241,17 @@ Record the exact commit, environment, command, results, skips and artifacts for 
 ## Current priorities
 
 Finish a coherent analyst and reviewer UI; validate keyboard, screen-reader, responsive and realistic-volume journeys; strengthen reproducible documentation and evidence; establish independent AI and security evaluation; verify approved integrations and recovery in a target environment; and obtain accountable institutional decisions before claiming production readiness.
+
+## Historical development-branch evidence
+
+The results below are historical synthetic checks for their stated revisions, not current-head or production acceptance.
+
+On **24 November 2026**, [run #77](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45394113664) passed all seven jobs at branch revision [`a6c157b`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/a6c157b8d059fdc1ac93cbaa3d158050395c7ebf). Its browser job passed **17 synthetic scenarios**, including an analyst and independent reviewer completing an investigation and separate recovery checks for an accepted report withdrawal and workflow cancellation after simulated gateway errors. The test suite verifies recorded report versions and evidence references. The CI run built images without publishing or signing them. This evidence applies to that revision and synthetic environment; it is not production or live-provider acceptance.
+
+On **23 November 2026**, [run #62](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45165370460) passed all seven jobs for integration-branch revision [`54b2936`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/54b2936a40e4faf1bef67e5c862ce39b4f99ae24). Its browser job passed nine synthetic scenarios, including keyboard navigation and recovery after a case update's response was lost; integration, selected security-control mutation checks and container image builds also passed. The browser job uploaded its test report as an artifact. The images were built without being published or signed. This result belongs to that branch and revision, and does not establish a production deployment or acceptance.
+
+On **24 November 2026**, [run #68](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45354786714) passed all seven jobs for integration-branch revision [`f70ec41`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/f70ec4197ca8add231ac35017b1a470e5d20ff9f). Ten synthetic browser scenarios passed, including a single case that recovers an uncertain update and continues through evidence review, report submission and independent approval. The test verifies the reviewed version, snapshot and evidence references; it later reopens the case. See the [acceptance record](docs/05-testing-evidence/14-SYNTHETIC-ACCEPTANCE-RECORD.md) for scope and reproduction. This is evidence for the tested revision, not production acceptance.
+
+### Capability map screenshot
+
+![Local synthetic capability map](docs/07-case-study/images/capability-map-2026-11-26.png)
