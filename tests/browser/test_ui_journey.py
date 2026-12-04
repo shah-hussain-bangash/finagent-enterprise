@@ -252,6 +252,12 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/audit?{urlencode({'queue': inbox})}")
             page.get_by_role("link", name="Case overview", exact=False).first.click()
             expect(page).to_have_url(f"{stack['web']}{case_path}")
+            page.get_by_role("navigation", name="Case sections").get_by_role(
+                "link", name="Agent findings"
+            ).click()
+            expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/agents?{urlencode({'queue': inbox})}")
+            page.get_by_role("link", name="Case overview", exact=False).first.click()
+            expect(page).to_have_url(f"{stack['web']}{case_path}")
             back = page.get_by_role("link", name="Back to alert inbox")
             expect(back).to_have_attribute("href", inbox)
             back.click()

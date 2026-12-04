@@ -65,6 +65,8 @@ test("case overview restores only a validated queue or alert inbox after sign-in
     assert.equal(safeCaseReturn(evidence), evidence);
     const audit = `/cases/${id}/audit?${new URLSearchParams({ queue })}`;
     assert.equal(safeCaseReturn(audit), audit);
+    const agents = `/cases/${id}/agents?${new URLSearchParams({ queue })}`;
+    assert.equal(safeCaseReturn(agents), agents);
   }
   for (const queue of ["//example.com", "/alerts/inbox?status=ASSIGNED&status=REWORK", "/cases?next=https://example.com"]) {
     assert.equal(safeCaseReturn(`/cases/${id}?${new URLSearchParams({ queue })}`), null);
