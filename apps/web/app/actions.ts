@@ -367,7 +367,7 @@ export async function addCaseNote(form: FormData): Promise<{ok: boolean; message
   const caseId = str(form, "case_id");
   try {
     const followUpTo = str(form, "follow_up_to");
-    await api(`/api/v1/cases/${caseId}/notes`, { json: { note_id: str(form, "note_id"), body: str(form, "body"), ...(followUpTo ? {follow_up_to: followUpTo} : {}) }, preserveAuthError: true });
+    await api(`/api/v1/cases/${caseId}/notes`, { json: { note_id: str(form, "note_id"), body: str(form, "body"), ...(followUpTo ? {follow_up_to: followUpTo} : {}) }, preserveAuthError: true, timeoutMs: 30000 });
     return {ok: true, message: "Note recorded. Refresh the case to see it."};
   } catch (e) {
     if (!(e instanceof ApiRequestError)) throw e;

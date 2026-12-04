@@ -24,6 +24,7 @@ class LostResponseProxy:
         expire_case_evidence_read: bool = False,
         reject_report_edit_auth: bool = False,
         reject_case_note_auth: bool = False,
+        drop_case_note: bool = False,
         gateway_error: bool = False,
     ) -> None:
         self.upstream = upstream
@@ -38,6 +39,7 @@ class LostResponseProxy:
         self.expire_case_evidence_read = expire_case_evidence_read
         self.reject_report_edit_auth = reject_report_edit_auth
         self.reject_case_note_auth = reject_case_note_auth
+        self.drop_case_note = drop_case_note
         self.rejected_auth = 0
         self.gateway_error = gateway_error
         self.dropped_statuses: list[int] = []
@@ -112,6 +114,12 @@ class LostResponseProxy:
                     and path.startswith("/api/v1/cases/")
                     and path.endswith("/reports/edits")
                 )
+                drop_note = (
+                    outer.drop_case_note
+                    and self.command == "POST"
+                    and path.startswith("/api/v1/cases/")
+                    and path.endswith("/notes")
+                )
                 drop_upload = (
                     outer.drop_document_upload and self.command == "POST" and path == "/api/v1/documents"
                 )
@@ -150,6 +158,7 @@ class LostResponseProxy:
                     drop_workflow
                     or drop_case
                     or drop_report
+                    or drop_note
                     or drop_upload
                     or drop_resume
                     or drop_snapshot

@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 for (const [component, action, props, button, refresh] of [
   ["StartInvestigationForm", "startInvestigation", { caseId: "case-1", requestKey: "key" }, "Start investigation", "Refresh case"],
   ["SubmitReportForm", "submitReport", { caseId: "case-1", version: 1, requestKey: "key" }, "Submit version 1", "Refresh report"],
-  ["CaseNoteForm", "addCaseNote", { caseId: "case-1", noteId: "note-1" }, "Record note", "Refresh case notes"],
+  ["CaseNoteForm", "addCaseNote", { caseId: "case-1", noteId: "note-1" }, "Record note", "Open recorded notes in a new tab"],
   ["ResolveConflictForm", "resolveConflict", { caseId: "case-1", conflictId: "conflict-1" }, "Record resolution", "Refresh evidence"],
   ["ReopenCaseForm", "reopenCase", { caseId: "case-1", recordVersion: 1 }, "Reopen case", "Reload case"],
   ["CaseStatusForm", "updateCase", { caseId: "case-1", recordVersion: 1, blocked: false }, "Mark blocked", "Reload case"],
