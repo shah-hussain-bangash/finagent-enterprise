@@ -4,6 +4,7 @@ import { ResolveConflictForm } from "@/components/ResolveConflictForm";
 import { Empty, ErrorState, Flash, Json, Tabs, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { safeCaseQueue } from "@/lib/case-return";
 import Link from "next/link";
 import { EvidenceSearch } from "@/app/workspace/evidence-briefing/EvidenceSearch";
 import { DocumentEvidenceLink } from "@/components/DocumentEvidenceLink";
@@ -39,15 +40,16 @@ export default async function EvidencePage({ params, searchParams }: {
   const sp = await searchParams;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const requestedItem = typeof sp.item === "string" && uuid.test(sp.item) ? sp.item.toLowerCase() : null;
-  const returnPath = `/cases/${id}/evidence${requestedItem ? `?item=${requestedItem}` : ""}`;
+  const queue = safeCaseQueue(sp.queue);
+  const returnPath = `/cases/${id}/evidence${requestedItem ? `?item=${requestedItem}` : queue ? `?${new URLSearchParams({ queue })}` : ""}`;
   await requireSession(returnPath);
   const uncertainAction = typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:");
   const { data, error } = await load<Evidence>(`/api/v1/cases/${id}/evidence`, returnPath);
   const snaps = await load<{ items: Snapshot[] }>(`/api/v1/cases/${id}/snapshots`, returnPath);
   return (
     <section className="case-journey" aria-labelledby="h">
-      <CasePageHeading caseId={id} title="Evidence" description="Inspect the sources and snapshots recorded for this investigation." />
-      <Tabs caseId={id} active="/evidence" />
+      <CasePageHeading caseId={id} title="Evidence" description="Inspect the sources and snapshots recorded for this investigation." queue={queue} />
+      <Tabs caseId={id} active="/evidence" queue={queue} />
       <Flash ok={sp.ok} error={sp.error} />
       {uncertainAction && <p className="warn" role="status">Check the recorded evidence before another action. <a href={`/cases/${id}/evidence`}>Reload evidence</a></p>}
       {error ? <ErrorState error={error} what="Evidence" /> : null}

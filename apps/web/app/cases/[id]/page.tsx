@@ -84,7 +84,7 @@ export default async function CaseOverview({ params, searchParams }: {
         <p>Review the case details, investigation runs and recorded activity.</p>
         <div className="case-heading-links"><Link href={queueHref}>← Back to {isInbox ? "alert inbox" : "case queue"}</Link><Link href={`/workspace/case-overview?${new URLSearchParams({ case: c.case_id })}`}>Open connected investigation overview →</Link></div>
       </header>
-      <Tabs caseId={id} active="" />
+      <Tabs caseId={id} active="" queue={requestedQueue} />
       <Flash ok={sp.ok} error={sp.error} />
       {uncertainAction && <p className="warn" role="status">{conflict ? "The case changed while you were working. Review the latest case before another action." : "Check the recorded case before another action."} <a href={`/cases/${id}?${new URLSearchParams({queue: queueHref})}`}>Reload case</a></p>}
       {c.status === "BLOCKED" ? (

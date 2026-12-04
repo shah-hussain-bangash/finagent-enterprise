@@ -18,6 +18,7 @@ function loadPage(evidence, snapshots) {
     "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: ({ what }) => React.createElement("p", null, `${what} unavailable`), Flash: () => null, Json: () => null, Tabs: () => null, When: () => null },
     "@/lib/session": { requireSession: async () => {} },
+    "@/lib/case-return": { safeCaseQueue: () => null },
     "@/lib/api": { load: async (path) => path.endsWith("/snapshots") ? snapshots : evidence },
   };
   mocks["@/components/ResolveConflictForm"] = loadComponent("ResolveConflictForm", mocks);

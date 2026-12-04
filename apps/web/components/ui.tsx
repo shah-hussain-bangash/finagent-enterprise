@@ -2,6 +2,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ApiRequestError } from "@/lib/api";
+import { safeCaseQueue } from "@/lib/case-return";
 
 export function Flash({ ok, error }: { ok?: string; error?: string }) {
   if (error) {
@@ -55,7 +56,8 @@ export function When({ iso }: { iso: string | null | undefined }) {
   );
 }
 
-export function Tabs({ caseId, active }: { caseId: string; active: string }) {
+export function Tabs({ caseId, active, queue }: { caseId: string; active: string; queue?: string | null }) {
+  const safeQueue = safeCaseQueue(queue);
   const tabs = [
     ["", "Overview"],
     ["/evidence", "Evidence"],
@@ -67,7 +69,7 @@ export function Tabs({ caseId, active }: { caseId: string; active: string }) {
   return (
     <nav aria-label="Case sections" className="tabs">
       {tabs.map(([path, label]) => (
-        <Link key={path} href={`/cases/${caseId}${path}`} aria-current={active === path ? "page" : undefined}>
+        <Link key={path} href={`/cases/${caseId}${path}${safeQueue && (path === "" || path === "/evidence") ? `?${new URLSearchParams({ queue: safeQueue })}` : ""}`} aria-current={active === path ? "page" : undefined}>
           {label}
         </Link>
       ))}
