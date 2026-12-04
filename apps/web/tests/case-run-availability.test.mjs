@@ -9,7 +9,7 @@ import { loadComponent } from "./load-component.mjs";
 
 const require = createRequire(import.meta.url);
 const caseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-function loadPage(runResult) {
+function loadPage(runResult, sessionPaths = []) {
   const mocks = {
     "@/lib/case-navigation": { caseUpdatePath: (id, _queue, kind, message) => `/cases/${id}?${kind}=${encodeURIComponent(message)}` },
     "@/lib/case-return": { safeCaseReturn: (value) => value === "/alerts/inbox?status=ASSIGNED" ? value : null },
@@ -22,7 +22,7 @@ function loadPage(runResult) {
     "@/components/StatusBadge": { StatusBadge: () => null },
     "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => React.createElement("p", null, "Runs unavailable"), Field: ({ children }) => React.createElement("div", null, children), Flash: () => null, Tabs: () => null, When: () => null },
-    "@/lib/session": { requireSession: async () => {} },
+    "@/lib/session": { requireSession: async (path) => { sessionPaths.push(path); } },
     "@/lib/api": { load: async (path) => path.endsWith("/workflows") ? runResult : path.includes("/notes") ? {data: {items: [], has_more: false, next_before: null}, error: null} : { data: { case_id: caseId, status: "INVESTIGATING", can_change_block_status: true, alert: { subject_refs: [] }, timeline: [] }, error: null } },
   };
   mocks["@/components/StartInvestigationForm"] = loadComponent("StartInvestigationForm", mocks);
@@ -78,4 +78,14 @@ test("case overview returns to the filtered alert inbox and rejects an unsafe re
   const unsafe = await render({ data: { items: [] }, error: null }, { queue: "//example.com" });
   assert.ok(unsafe.includes('href="/cases"'));
   assert.ok(unsafe.includes("Back to case queue"));
+});
+
+test("case session expiry retains the validated alert inbox context", async () => {
+  const paths = [];
+  const queue = "/alerts/inbox?status=ASSIGNED";
+  await loadPage({ data: { items: [] }, error: null }, paths)({ params: Promise.resolve({ id: caseId }), searchParams: Promise.resolve({ queue }) });
+  assert.equal(paths[0], `/cases/${caseId}?${new URLSearchParams({ queue })}`);
+  const unsafePaths = [];
+  await loadPage({ data: { items: [] }, error: null }, unsafePaths)({ params: Promise.resolve({ id: caseId }), searchParams: Promise.resolve({ queue: "//example.com" }) });
+  assert.equal(unsafePaths[0], `/cases/${caseId}`);
 });

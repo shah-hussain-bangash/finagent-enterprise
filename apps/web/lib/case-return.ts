@@ -1,6 +1,7 @@
 // Only restore canonical case pages, validated queue filters, or explicitly supported workspace selections.
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CASE_PATH = new RegExp(`^/cases/${UUID}(?:/(?:evidence|documents|report|agents|audit))?$`, "i");
+const CASE_OVERVIEW_BASE = new RegExp(`^/cases/${UUID}$`, "i");
 const CASE_NOTES_PATH = new RegExp(`^/cases/${UUID}\\?notes_(?:focus|before)=${UUID}$`, "i");
 const REPORT_VERSION_PATH = new RegExp(`^/cases/${UUID}/report\\?v=[1-9][0-9]{0,8}$`, "i");
 const CURRENT_EVIDENCE_PATH = new RegExp(`^/cases/${UUID}/evidence\\?item=${UUID}$`, "i");
@@ -87,12 +88,25 @@ function safeAlertInboxReturn(value: string): string | null {
   return `/alerts/inbox?${safe}`;
 }
 
+function safeCaseOverviewQueueReturn(value: string): string | null {
+  if (value.length > 600) return null;
+  const parts = value.split("?");
+  if (parts.length !== 2 || !CASE_OVERVIEW_BASE.test(parts[0]!)) return null;
+  const query = new URLSearchParams(parts[1]);
+  if ([...query.keys()].length !== 1 || query.getAll("queue").length !== 1) return null;
+  const queue = query.get("queue")!;
+  const safeQueue = safeQueueReturn(queue) ?? safeAlertInboxReturn(queue);
+  return safeQueue ? `${parts[0]}?${new URLSearchParams({ queue: safeQueue })}` : null;
+}
+
 export function safeCaseReturn(value: unknown): string | null {
   if (typeof value !== "string" || value !== value.trim()) return null;
   const queue = safeQueueReturn(value);
   if (queue) return queue;
   const inbox = safeAlertInboxReturn(value);
   if (inbox) return inbox;
+  const caseQueue = safeCaseOverviewQueueReturn(value);
+  if (caseQueue) return caseQueue;
   const documents = safeDocumentListReturn(value);
   if (documents) return documents;
   const document = safeDocumentReviewReturn(value);

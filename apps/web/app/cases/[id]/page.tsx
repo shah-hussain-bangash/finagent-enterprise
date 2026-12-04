@@ -63,11 +63,11 @@ export default async function CaseOverview({ params, searchParams }: {
   const sp = await searchParams;
   const before = typeof sp.notes_before === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.notes_before) ? sp.notes_before : null;
   const focus = typeof sp.notes_focus === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.notes_focus) ? sp.notes_focus : null;
-  const returnPath = `/cases/${id}${focus ? `?notes_focus=${focus}` : before ? `?notes_before=${before}` : ""}`;
-  await requireSession(returnPath);
   const requestedQueue = safeCaseReturn(sp.queue);
   const isInbox = requestedQueue === "/alerts/inbox" || requestedQueue?.startsWith("/alerts/inbox?");
   const queueHref = requestedQueue === "/cases" || requestedQueue?.startsWith("/cases?") || isInbox ? requestedQueue! : "/cases";
+  const returnPath = `/cases/${id}${focus ? `?notes_focus=${focus}` : before ? `?notes_before=${before}` : requestedQueue && (isInbox || requestedQueue === "/cases" || requestedQueue.startsWith("/cases?")) ? `?${new URLSearchParams({ queue: queueHref })}` : ""}`;
+  await requireSession(returnPath);
   const conflict = typeof sp.error === "string" && sp.error.startsWith("VERSION_CONFLICT:");
   const uncertainAction = conflict || (typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:"));
   const { data: c, error } = await load<CaseDetail>(`/api/v1/cases/${id}`, returnPath);

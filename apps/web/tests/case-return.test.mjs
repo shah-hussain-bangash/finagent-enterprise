@@ -57,6 +57,18 @@ test("queue and inbox returns preserve only validated filters", () => {
   }
 });
 
+test("case overview restores only a validated queue or alert inbox after sign-in", () => {
+  for (const queue of ["/alerts/inbox?alert_type=TM_STRUCTURING&status=ASSIGNED", "/cases?priority=HIGH"]) {
+    const path = `/cases/${id}?${new URLSearchParams({ queue })}`;
+    assert.equal(safeCaseReturn(path), path);
+  }
+  for (const queue of ["//example.com", "/alerts/inbox?status=ASSIGNED&status=REWORK", "/cases?next=https://example.com"]) {
+    assert.equal(safeCaseReturn(`/cases/${id}?${new URLSearchParams({ queue })}`), null);
+  }
+  assert.equal(safeCaseReturn(`/cases/${id}?queue=%2Fcases&queue=%2Fcases`), null);
+  assert.equal(safeCaseReturn(`/cases/${id}/report?queue=%2Fcases`), null);
+});
+
 test("case return rejects external, encoded and non-case destinations", () => {
   for (const value of [null, {}, "", "//evil.example", "https://evil.example", `/cases/${id}?next=//evil.example`,
     `/cases/${id}/../admin`, `/cases/${id}%2f..`, `/cases/${id}\\evil`, `/cases/${id}/export`, "/cases/not-a-uuid"]) {
