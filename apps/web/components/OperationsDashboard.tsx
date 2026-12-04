@@ -118,7 +118,8 @@ export function OperationsDashboard({ data }: { data: DashboardData }) {
       {data.recent_runs.map(run => <article className="panel" key={run.run_id}>
         <h4><Link href={`/workflows/${run.run_id}`}>Workflow {run.run_id.slice(0, 8)}</Link></h4>
         <p>{run.status}; graph {run.graph_version}; attempt {run.attempt}; elapsed {elapsed(run.elapsed_seconds)}.</p>
-        <p>Blocker code: {run.blocker_code ?? "None recorded"}; estimated model cost: {money(run.estimated_model_cost_by_currency)}.</p>
+        <p>Recorded blocker code: {run.blocker_code ?? "None recorded"}; estimated model cost: {money(run.estimated_model_cost_by_currency)}.</p>
+        {run.blocker_code && run.status === "SUCCEEDED" ? <p>This workflow is marked succeeded. Review its history for context about the recorded blocker.</p> : null}
         {run.case_href ? <p><Link href={run.case_href}>Open permitted case</Link></p> : null}
         <details><summary>Step records ({run.steps.length})</summary><div className="operations-table" role="region" aria-label={`Recorded steps for workflow ${run.run_id.slice(0, 8)}`} tabIndex={0}><table><caption>Recorded steps for workflow {run.run_id.slice(0, 8)}</caption>
           <thead><tr><th scope="col">Step</th><th scope="col">State</th><th scope="col">Attempt</th><th scope="col">Elapsed</th></tr></thead>
