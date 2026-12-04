@@ -12,6 +12,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { Empty, ErrorState, Flash, Tabs, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { safeCaseQueue } from "@/lib/case-return";
 
 interface Section { section_id: string; title: string; text: string; claim_ids: string[] }
 interface Claim { claim_id: string; section: string; claim_type: FindingKind; text: string; support_status: string; evidence_refs: string[]; citation_refs: string[] }
@@ -30,7 +31,12 @@ export default async function ReportPage({ params, searchParams }: {
   const { id } = await params;
   const sp = await searchParams;
   const requestedVersion = typeof sp.v === "string" && /^[1-9]\d{0,8}$/.test(sp.v) ? sp.v : "";
-  const returnTo = `/cases/${id}/report${requestedVersion ? `?v=${requestedVersion}` : ""}`;
+  const queue = safeCaseQueue(sp.queue);
+  const reportPath = (version?: string) => {
+    const query = new URLSearchParams({ ...(version ? { v: version } : {}), ...(queue ? { queue } : {}) });
+    return `/cases/${id}/report${query.size ? `?${query}` : ""}`;
+  };
+  const returnTo = reportPath(requestedVersion);
   await requireSession(returnTo);
   const uncertainAction = typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:");
   const list = await load<Reports>(`/api/v1/cases/${id}/reports`, returnTo);
@@ -44,8 +50,8 @@ export default async function ReportPage({ params, searchParams }: {
   return (
     <ReportActionGuard>
     <section className="case-journey" aria-labelledby="h">
-      <CasePageHeading caseId={id} title="Investigation report" description="Review the report, supporting evidence and recorded revisions." />
-      <Tabs caseId={id} active="/report" />
+      <CasePageHeading caseId={id} title="Investigation report" description="Review the report, supporting evidence and recorded revisions." queue={queue} />
+      <Tabs caseId={id} active="/report" queue={queue} />
       <p><Link href={`/workspace/recorded-review?${new URLSearchParams({ case: id })}`}>Compare recorded report versions →</Link></p>
       <Flash ok={sp.ok} error={sp.error} />
       {uncertainAction && <p className="warn" role="status">Check the recorded report before another action. <a href={`/cases/${id}/report`}>Reload report</a></p>}
@@ -58,7 +64,7 @@ export default async function ReportPage({ params, searchParams }: {
             version {v.data.version_no} of {v.data.current_version_no} ({v.data.origin}, {v.data.author_label},{" "}
             <When iso={v.data.created_at} />)</p>
           <p><Link href={`/cases/${id}/evidence/${v.data.snapshot_id}`}>Inspect the evidence snapshot bound to this report version →</Link></p>
-          {!isCurrent ? <p className="warn">You are viewing an earlier version. <Link href={`/cases/${id}/report`}>Return to the current report</Link> to manage the current submission.</p> : null}
+          {!isCurrent ? <p className="warn">You are viewing an earlier version. <Link href={reportPath()}>Return to the current report</Link> to manage the current submission.</p> : null}
           {v.data.watermark ? <p className="warn"><strong>{v.data.watermark}</strong></p> : null}
           {!v.data.validation.valid ? (
             <div role="alert" className="flash flash-error">Validation problems (block submission):
@@ -112,7 +118,7 @@ export default async function ReportPage({ params, searchParams }: {
             <tbody>
               {list.data.versions.map((h) => (
                 <tr key={h.version_no}>
-                  <td><Link href={`/cases/${id}/report?v=${h.version_no}`}>v{h.version_no}</Link></td>
+                  <td><Link href={reportPath(String(h.version_no))}>v{h.version_no}</Link></td>
                   <td>{h.origin}</td><td>{h.author_label}</td><td>{h.valid ? "yes" : "no"}</td>
                   <td>{h.edit_note ?? "-"}</td><td><When iso={h.created_at} /></td>
                 </tr>

@@ -4,6 +4,7 @@ const CASE_PATH = new RegExp(`^/cases/${UUID}(?:/(?:evidence|documents|report|ag
 const CASE_QUEUE_CONTEXT_BASE = new RegExp(`^/cases/${UUID}(?:/(?:evidence|audit|agents))?$`, "i");
 const CASE_NOTES_PATH = new RegExp(`^/cases/${UUID}\\?notes_(?:focus|before)=${UUID}$`, "i");
 const REPORT_VERSION_PATH = new RegExp(`^/cases/${UUID}/report\\?v=[1-9][0-9]{0,8}$`, "i");
+const REPORT_BASE = new RegExp(`^/cases/${UUID}/report$`, "i");
 const CURRENT_EVIDENCE_PATH = new RegExp(`^/cases/${UUID}/evidence\\?item=${UUID}$`, "i");
 const SNAPSHOT_PATH = new RegExp(`^/cases/${UUID}/evidence/${UUID}(?:\\?item=${UUID})?$`, "i");
 const DOCUMENT_BASE = new RegExp(`^/documents/${UUID}$`, "i");
@@ -104,6 +105,20 @@ function safeCaseOverviewQueueReturn(value: string): string | null {
   return safeQueue ? `${parts[0]}?${new URLSearchParams({ queue: safeQueue })}` : null;
 }
 
+function safeReportQueueReturn(value: string): string | null {
+  if (value.length > 600) return null;
+  const parts = value.split("?");
+  if (parts.length !== 2 || !REPORT_BASE.test(parts[0]!)) return null;
+  const query = new URLSearchParams(parts[1]);
+  const keys = [...query.keys()];
+  if (!keys.includes("queue") || keys.some(key => !["queue", "v"].includes(key) || query.getAll(key).length !== 1)) return null;
+  const queue = safeCaseQueue(query.get("queue"));
+  const version = query.get("v");
+  if (!queue || (version !== null && !/^[1-9][0-9]{0,8}$/.test(version))) return null;
+  const safe = new URLSearchParams({ ...(version ? { v: version } : {}), queue });
+  return `${parts[0]}?${safe}`;
+}
+
 export function safeCaseReturn(value: unknown): string | null {
   if (typeof value !== "string" || value !== value.trim()) return null;
   const queue = safeQueueReturn(value);
@@ -112,6 +127,8 @@ export function safeCaseReturn(value: unknown): string | null {
   if (inbox) return inbox;
   const caseQueue = safeCaseOverviewQueueReturn(value);
   if (caseQueue) return caseQueue;
+  const reportQueue = safeReportQueueReturn(value);
+  if (reportQueue) return reportQueue;
   const documents = safeDocumentListReturn(value);
   if (documents) return documents;
   const document = safeDocumentReviewReturn(value);

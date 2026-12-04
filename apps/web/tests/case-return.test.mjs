@@ -67,12 +67,18 @@ test("case overview restores only a validated queue or alert inbox after sign-in
     assert.equal(safeCaseReturn(audit), audit);
     const agents = `/cases/${id}/agents?${new URLSearchParams({ queue })}`;
     assert.equal(safeCaseReturn(agents), agents);
+    const report = `/cases/${id}/report?${new URLSearchParams({ v: "2", queue })}`;
+    assert.equal(safeCaseReturn(report), report);
+    const currentReport = `/cases/${id}/report?${new URLSearchParams({ queue })}`;
+    assert.equal(safeCaseReturn(currentReport), currentReport);
   }
   for (const queue of ["//example.com", "/alerts/inbox?status=ASSIGNED&status=REWORK", "/cases?next=https://example.com"]) {
     assert.equal(safeCaseReturn(`/cases/${id}?${new URLSearchParams({ queue })}`), null);
   }
   assert.equal(safeCaseReturn(`/cases/${id}?queue=%2Fcases&queue=%2Fcases`), null);
-  assert.equal(safeCaseReturn(`/cases/${id}/report?queue=%2Fcases`), null);
+  assert.equal(safeCaseReturn(`/cases/${id}/report?v=0&queue=%2Fcases`), null);
+  assert.equal(safeCaseReturn(`/cases/${id}/report?v=1&queue=%2F%2Fexample.com`), null);
+  assert.equal(safeCaseReturn(`/cases/${id}/report?v=1&v=2&queue=%2Fcases`), null);
 });
 
 test("case return rejects external, encoded and non-case destinations", () => {

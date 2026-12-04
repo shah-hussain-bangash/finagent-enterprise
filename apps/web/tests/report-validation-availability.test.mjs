@@ -19,6 +19,7 @@ function pageWithValidation(valid, calls = [], history = false, destinations = [
     "@/components/ReportActionGuard": { ReportActionLock: React.createContext(() => {}), ReportActionGuard: ({ children }) => children, ReportActionArea: ({ children }) => children },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => null, Flash: () => null, Tabs: () => null, When: () => null },
     "@/lib/session": { requireSession: async (destination) => { destinations.push(destination); } },
+    "@/lib/case-return": { safeCaseQueue: (value) => value === "/alerts/inbox?status=ASSIGNED" ? value : null },
     "@/lib/api": { load: async (path, destination) => { calls.push(path); destinations.push(destination); return path.includes("/versions/") ? { data: { version_no: 1, current_version_no: history ? 2 : 1, sections: [], claims: [], validation: { valid, problems: [{ code: "MISSING_EVIDENCE" }] } }, error: null } : { data: { report: { status: history ? "SUBMITTED" : "DRAFT", current_version_no: history ? 2 : 1 }, versions: history ? [{ version_no: 1 }] : [] }, error: null }; } },
   };
   mocks["@/components/SubmitReportForm"] = loadComponent("SubmitReportForm", mocks);
@@ -46,6 +47,14 @@ test("does not offer to withdraw the current submission while viewing an older v
   assert.ok(html.includes('href="/cases/case-1/report"'));
   assert.ok(!html.includes("Withdraw current submission"));
   assert.deepEqual(destinations, Array(3).fill("/cases/case-1/report?v=1"));
+});
+test("report version and validated inbox return are retained together", async () => {
+  const destinations = [];
+  const queue = "/alerts/inbox?status=ASSIGNED";
+  const html = renderToStaticMarkup(await pageWithValidation(true, [], true, destinations)({ params: Promise.resolve({ id: "case-1" }), searchParams: Promise.resolve({ v: "1", queue }) }));
+  const expected = `/cases/case-1/report?${new URLSearchParams({ v: "1", queue })}`;
+  assert.deepEqual(destinations, Array(3).fill(expected));
+  assert.ok(html.includes('href="/cases/case-1/report?queue=%2Falerts%2Finbox%3Fstatus%3DASSIGNED"'));
 });
 test("offers submission for a valid current draft", async () => {
   const html = await render(true);
