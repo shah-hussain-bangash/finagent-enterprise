@@ -1,7 +1,7 @@
 // Only restore canonical case pages, validated queue filters, or explicitly supported workspace selections.
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CASE_PATH = new RegExp(`^/cases/${UUID}(?:/(?:evidence|documents|report|agents|audit))?$`, "i");
-const CASE_QUEUE_CONTEXT_BASE = new RegExp(`^/cases/${UUID}(?:/evidence)?$`, "i");
+const CASE_QUEUE_CONTEXT_BASE = new RegExp(`^/cases/${UUID}(?:/(?:evidence|audit))?$`, "i");
 const CASE_NOTES_PATH = new RegExp(`^/cases/${UUID}\\?notes_(?:focus|before)=${UUID}$`, "i");
 const REPORT_VERSION_PATH = new RegExp(`^/cases/${UUID}/report\\?v=[1-9][0-9]{0,8}$`, "i");
 const CURRENT_EVIDENCE_PATH = new RegExp(`^/cases/${UUID}/evidence\\?item=${UUID}$`, "i");

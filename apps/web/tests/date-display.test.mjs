@@ -25,6 +25,7 @@ test("structured details are named and keyboard focusable", () => {
 test("overview and evidence tabs retain a validated inbox return", () => {
   const html = renderToStaticMarkup(React.createElement(exports.Tabs, { caseId: "case-1", active: "", queue: "/alerts/inbox?status=ASSIGNED" }));
   assert.ok(html.includes('/cases/case-1/evidence?queue=%2Falerts%2Finbox%3Fstatus%3DASSIGNED'));
+  assert.ok(html.includes('/cases/case-1/audit?queue=%2Falerts%2Finbox%3Fstatus%3DASSIGNED'));
   assert.ok(html.includes('/cases/case-1?queue=%2Falerts%2Finbox%3Fstatus%3DASSIGNED'));
   const unsafe = renderToStaticMarkup(React.createElement(exports.Tabs, { caseId: "case-1", active: "", queue: "//example.com" }));
   assert.ok(!unsafe.includes('queue='));
