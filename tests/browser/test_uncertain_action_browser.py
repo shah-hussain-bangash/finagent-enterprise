@@ -224,7 +224,7 @@ def test_snapshot_gateway_error_requires_reload(  # type: ignore[no-untyped-def]
             snapshots = client.get(f"/api/v1/cases/{case_id}/snapshots", headers=token(analyst))
             assert snapshots.status_code == 200 and len(snapshots.json()["items"]) == 1
             page.get_by_role("link", name="Reload evidence").click()
-            expect(page.get_by_role("cell", name="v1", exact=False)).to_be_visible()
+            expect(page.get_by_role("link", name="View version 1")).to_be_visible()
         finally:
             browser.close()
 
@@ -293,7 +293,9 @@ def test_document_upload_gateway_error_requires_reload(  # type: ignore[no-untyp
                     "buffer": b"name,amount\nsample,10\n",
                 }
             )
-            page.get_by_label("Document type").select_option("OTHER")
+            page.locator("form").filter(has=page.locator('input[name="file"]')).get_by_label(
+                "Document type"
+            ).select_option("OTHER")
             page.get_by_role("button", name="Upload", exact=True).click()
             expect(page.get_by_text("Check the recorded documents before another action.")).to_be_visible(
                 timeout=30_000

@@ -402,7 +402,7 @@ def test_analyst_and_reviewer_complete_a_case_in_the_browser(stack, client, toke
         context = browser.new_context()
         page = context.new_page()
         page.goto(f"{web}/cases")
-        page.wait_for_url("**/signin?expired=1", timeout=30_000)
+        page.wait_for_url(re.compile(r"/signin\?expired=1(?:&returnTo=%2Fcases)?$"), timeout=30_000)
         assert "/signin" in page.url  # no session: redirected to sign-in
         sign_in(page, web, analyst)
         assert page.locator("html").get_attribute("lang") == "en"
@@ -525,7 +525,7 @@ def test_analyst_and_reviewer_complete_a_case_in_the_browser(stack, client, toke
         resumed = client.get(f"/api/v1/cases/{case_id}", headers=token(analyst))
         assert resumed.status_code == 200 and resumed.json()["status"] == "INVESTIGATING"
         page.goto(f"{web}/cases/{case_id}/evidence")
-        page.locator("main").get_by_text("date_of_birth", exact=False).first.wait_for(timeout=30_000)
+        page.locator("main strong").get_by_text("date_of_birth", exact=True).wait_for(timeout=30_000)
         page.get_by_label("Resolution", exact=True).select_option("USE_A")
         page.get_by_label("Reason (recorded; neither source is deleted)").fill(
             "core banking DOB verified at onboarding"
