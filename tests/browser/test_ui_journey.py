@@ -458,7 +458,7 @@ def wait_text(page: Any, url: str, text: str, timeout: float = 120) -> None:
 @pytest.mark.parametrize("stack", ["case_update_gateway_error"], indirect=True)
 def test_analyst_and_reviewer_complete_a_case_in_the_browser(stack, client, token) -> None:  # type: ignore[no-untyped-def]
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     web = stack["web"]
     case_id = ingest(client, token)["case_id"]
@@ -603,6 +603,28 @@ def test_analyst_and_reviewer_complete_a_case_in_the_browser(stack, client, toke
         page.get_by_role("button", name="Re-run evidence and analysis").click()
         page.wait_for_url(re.compile(rf"^{re.escape(web)}/cases/{re.escape(case_id)}\?ok="), timeout=30_000)
         wait_text(page, f"{web}/cases/{case_id}/report", "version 2 of 2")
+        # A selected report reference must retain its evidence and alert-inbox context.
+        report = client.get(f"/api/v1/cases/{case_id}/reports/versions/2", headers=token(analyst))
+        assert report.status_code == 200
+        references = [
+            ref
+            for claim in report.json()["claims"]
+            for ref in claim["evidence_refs"]
+            if ref.startswith("ev:")
+        ]
+        assert references
+        selected = references[0][3:].lower()
+        inbox = "/alerts/inbox?status=INVESTIGATING"
+        report_path = f"/cases/{case_id}/report?{urlencode({'queue': inbox})}"
+        page.goto(f"{web}{report_path}")
+        evidence_link = page.get_by_role("link", name=references[0], exact=True).first
+        expect(evidence_link).to_have_attribute("href", re.compile(r"item=.*&queue=.*#evidence-"))
+        evidence_link.click()
+        expect(page.get_by_role("heading", name="Evidence snapshot")).to_be_visible()
+        expect(page.locator(f"#evidence-{selected}")).to_contain_text("Referenced item")
+        expect(page.get_by_role("link", name="Back to evidence")).to_have_attribute(
+            "href", f"/cases/{case_id}/evidence?{urlencode({'queue': inbox})}"
+        )
         page.goto(f"{web}/cases/{case_id}/agents")
         page.get_by_text("Deterministic result", exact=False).first.wait_for(timeout=30_000)
         findings = page.locator("main").inner_text()
