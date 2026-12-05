@@ -5,6 +5,7 @@ This is retrieval only: document text is never treated as an instruction and no 
 
 from __future__ import annotations
 
+from itertools import islice
 from typing import Any
 
 MAX_ITEMS = 100
@@ -53,7 +54,7 @@ def search_current_evidence(evidence: dict[str, Any], query: str) -> dict[str, A
             visited += 1
             if isinstance(value, dict):
                 stack.extend(
-                    (child, f"{path}.{key}") for key, child in list(value.items())[:MAX_VALUES_PER_ITEM]
+                    (child, f"{path}.{key}") for key, child in islice(value.items(), MAX_VALUES_PER_ITEM)
                 )
                 if len(value) > MAX_VALUES_PER_ITEM:
                     limited = True

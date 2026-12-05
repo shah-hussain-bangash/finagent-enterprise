@@ -55,10 +55,22 @@ FIELD_TYPES = {
     "address": TEXT,
     "statement_date": DATE,
     "customer_ref": IDENTIFIER,
+    "cheque_number": IDENTIFIER,
+    "cheque_date": DATE,
+    "cheque_amount": MONEY,
+    "payee": TEXT,
+    "bank_name": TEXT,
 }
 REQUIRED = {
     "PASSPORT": ("full_name", "document_number", "date_of_birth", "expiry_date"),
     "PROOF_OF_ADDRESS": ("full_name", "address", "issue_date"),
+    "CHEQUE": ("cheque_number", "cheque_date", "cheque_amount", "payee", "bank_name"),
+}
+_CHEQUE_ALIASES = {
+    "cheque number": "cheque_number", "check number": "cheque_number",
+    "cheque date": "cheque_date", "check date": "cheque_date",
+    "cheque amount": "cheque_amount", "check amount": "cheque_amount",
+    "payee": "payee", "bank name": "bank_name",
 }
 STATEMENT_COLUMNS = ("booking_time", "amount", "currency", "direction", "status")
 _KV = re.compile(r"^\s*([A-Za-z][A-Za-z .'/-]{0,40}?)\s*:\s*(.+?)\s*$")
@@ -90,6 +102,13 @@ def typed_field(key: str, raw: str, prov: dict[str, Any]) -> ExtractedField:
     base = {"page": prov.get("page"), "row": prov.get("row"), "section": prov.get("section")}
     if kind == DATE:
         return _date_field(key, raw, base)
+    if kind == MONEY:
+        amount = parse_money(raw)
+        return ExtractedField(
+            key, raw, kind, "PRESENT", "VALID" if amount else "INVALID_FORMAT",
+            "format validated; amount not verified" if amount else "amount requires an explicit ISO currency",
+            currency=amount[1] if amount else None, **base,
+        )
     if kind == IDENTIFIER:
         if _IDENT.fullmatch(raw):
             return ExtractedField(
@@ -140,14 +159,17 @@ def parse_money(raw: str) -> tuple[Decimal, str] | None:
         return None
 
 
-def _key_values(segments: list[dict[str, Any]]) -> list[tuple[str, str, dict[str, Any]]]:
+def _key_values(
+    segments: list[dict[str, Any]], *, cheque: bool = False
+) -> list[tuple[str, str, dict[str, Any]]]:
     out: list[tuple[str, str, dict[str, Any]]] = []
     for seg in segments:
         for line in str(seg.get("text", "")).splitlines():
             m = _KV.match(line)
             if not m:
                 continue
-            key = _ALIASES.get(re.sub(r"\s+", " ", m.group(1).strip().lower()))
+            label = re.sub(r"\s+", " ", m.group(1).strip().lower())
+            key = _CHEQUE_ALIASES.get(label) if cheque else _ALIASES.get(label)
             if key:
                 out.append((key, m.group(2), seg))
     return out
@@ -227,9 +249,12 @@ def extract(document_type: str, parse: dict[str, Any]) -> list[ExtractedField]:
             ExtractedField(k, None, FIELD_TYPES.get(k, TEXT), "EXTRACTION_FAILED", "MISSING", note)
             for k in required
         ]
-    if document_type == "BANK_STATEMENT" or parse.get("columns") is not None:
+    if document_type == "BANK_STATEMENT" or (document_type != "CHEQUE" and parse.get("columns") is not None):
         return _statement_rows(parse)
-    fields = [typed_field(k, v, seg) for k, v, seg in _key_values(parse.get("segments", []))]
+    fields = [
+        typed_field(k, v, seg)
+        for k, v, seg in _key_values(parse.get("segments", []), cheque=document_type == "CHEQUE")
+    ]
     by_key: dict[str, set[str]] = {}
     for f in fields:
         by_key.setdefault(f.field_key, set()).add((f.value_text or "").casefold())

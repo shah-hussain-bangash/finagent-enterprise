@@ -1,8 +1,10 @@
+import { CasePageHeading } from "@/components/CasePageHeading";
 import Link from "next/link";
 import { FindingTag, type FindingKind } from "@/components/StatusBadge";
 import { Empty, ErrorState, Json, Tabs, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { safeCaseQueue } from "@/lib/case-return";
 
 interface Finding { claim_id: string; claim_type: FindingKind; claim: string; support_status: string; evidence_refs: string[]; value?: string | null }
 interface Output {
@@ -12,10 +14,12 @@ interface Output {
   lineage: Record<string, unknown>; usage: Record<string, unknown>; created_at: string;
 }
 
-export default async function Agents({ params }: { params: Promise<{ id: string }> }) {
-  await requireSession();
+export default async function Agents({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
-  const { data, error } = await load<{ items: Output[] }>(`/api/v1/cases/${id}/agent-outputs`);
+  const queue = safeCaseQueue((await searchParams).queue);
+  const returnPath = `/cases/${id}/agents${queue ? `?${new URLSearchParams({ queue })}` : ""}`;
+  await requireSession(returnPath);
+  const { data, error } = await load<{ items: Output[] }>(`/api/v1/cases/${id}/agent-outputs`, returnPath);
   const seenCapabilities = new Set<string>();
   const outputs = (data?.items ?? []).slice().reverse().map((output) => {
     const latest = !seenCapabilities.has(output.capability_id);
@@ -23,9 +27,9 @@ export default async function Agents({ params }: { params: Promise<{ id: string 
     return { output, latest };
   });
   return (
-    <section aria-labelledby="h">
-      <h1 id="h">Agent findings</h1>
-      <Tabs caseId={id} active="/agents" />
+    <section className="case-journey" aria-labelledby="h">
+      <CasePageHeading caseId={id} title="Agent findings" description="Review recorded findings and their supporting context." queue={queue} />
+      <Tabs caseId={id} active="/agents" queue={queue} />
       <p><Link href={`/workspace/recorded-risk?${new URLSearchParams({ case: id })}`}>Review recorded risk indicators →</Link></p>
       <p><Link href={`/workspace/evidence-briefing?${new URLSearchParams({ case: id })}`}>Review current case evidence →</Link></p>
       <p className="muted">Outputs refer to their recorded evidence snapshots. Current case evidence may differ.</p>
