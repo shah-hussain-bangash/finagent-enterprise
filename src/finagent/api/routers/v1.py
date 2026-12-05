@@ -125,6 +125,7 @@ def get_cases(
     case_ref: str | None = None,
     assigned_to_me: bool = False,
     alert_type: str | None = None,
+    alert_ref: str | None = None,
     cursor: str | None = None,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> dict[str, Any]:
@@ -139,6 +140,7 @@ def get_cases(
             case_ref=case_ref,
             assigned_to_me=assigned_to_me,
             alert_type=alert_type,
+            alert_ref=alert_ref,
             cursor=cursor,
         )
     if (
@@ -147,6 +149,7 @@ def get_cases(
         or case_ref is not None
         or assigned_to_me
         or alert_type is not None
+        or alert_ref is not None
     ):
         result["applied_filters"] = {
             "status": status,
@@ -154,6 +157,7 @@ def get_cases(
             "case_ref": case_ref,
             "assigned_to_me": assigned_to_me,
             "alert_type": alert_type,
+            "alert_ref": alert_ref,
         }
     return result
 

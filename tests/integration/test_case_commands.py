@@ -61,6 +61,26 @@ def test_alert_type_filter_is_scoped_and_validated(client, token) -> None:  # ty
     assert invalid.status_code == 400
 
 
+def test_alert_reference_filter_is_exact_scoped_and_validated(client, token) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    ref = client.get(f"/api/v1/cases/{case_id}", headers=token(SUP)).json()["source_alert_id"]
+    matching = client.get("/api/v1/cases", params={"alert_ref": ref}, headers=token(analyst))
+    assert matching.status_code == 200, matching.text
+    assert matching.json()["applied_filters"]["alert_ref"] == ref
+    assert case_id in [item["case_id"] for item in matching.json()["items"]]
+    unmatched = client.get("/api/v1/cases", params={"alert_ref": ref + "-extra"}, headers=token(analyst))
+    assert unmatched.status_code == 200
+    assert case_id not in [item["case_id"] for item in unmatched.json()["items"]]
+    foreign = client.get(
+        "/api/v1/cases", params={"alert_ref": ref}, headers=token(subject("b", "supervisor1"))
+    )
+    assert foreign.status_code == 200 and not foreign.json()["items"]
+    for bad in ("bad reference", "x" * 201):
+        invalid = client.get("/api/v1/cases", params={"alert_ref": bad}, headers=token(analyst))
+        assert invalid.status_code == 400
+
+
 def test_case_queue_direct_assignment_filter_preserves_scope(client, token) -> None:  # type: ignore[no-untyped-def]
     case_id = ingest(client, token)["case_id"]
     analyst = assigned_analyst(client, token, case_id)

@@ -37,6 +37,15 @@ test("case return accepts only known workspace views with a single case", () => 
 });
 
 test("queue and inbox returns preserve only validated filters", () => {
+  assert.equal(safeCaseReturn("/cases?alert_ref=SRC%3A123%2F456"), "/cases?alert_ref=SRC%3A123%2F456");
+  assert.equal(safeCaseReturn("/cases?alert_ref=bad+reference"), null);
+  assert.equal(safeCaseReturn("/cases?alert_ref=one&alert_ref=two"), null);
+  const longQueue = `/cases?${new URLSearchParams({ alert_ref: "/".repeat(200) })}`;
+  const longDocumentList = `/cases/${id}/documents?${new URLSearchParams({ queue: longQueue })}`;
+  const longDocument = `/documents/${id}?${new URLSearchParams({ returnTo: longDocumentList })}`;
+  assert.equal(safeCaseReturn(longQueue), longQueue);
+  assert.equal(safeCaseReturn(longDocumentList), longDocumentList);
+  assert.equal(safeCaseReturn(longDocument), longDocument);
   assert.equal(safeCaseReturn("/cases?status=ASSIGNED&assigned_to_me=true"), "/cases?status=ASSIGNED&assigned_to_me=true");
   assert.equal(safeCaseReturn("/cases?assigned_to_me=false"), null);
   assert.equal(safeCaseReturn("/cases?assigned_to_me=true&assigned_to_me=true"), null);

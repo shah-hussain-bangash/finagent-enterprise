@@ -230,10 +230,17 @@ def list_cases(
     case_ref: str | None = None,
     assigned_to_me: bool = False,
     alert_type: str | None = None,
+    alert_ref: str | None = None,
     cursor: str | None = None,
 ) -> dict[str, Any]:
     require(ctx, Permission.CASE_READ)
     stmt = _scoped(ctx)
+    if alert_ref is not None:
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,200}", alert_ref):
+            raise AppError(
+                ErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid alert reference filter.", {"field": "alert_ref"}
+            )
+        stmt = stmt.where(Alert.source_alert_id == alert_ref)
     if alert_type is not None:
         if not re.fullmatch(r"[A-Z0-9_]{1,64}", alert_type):
             raise AppError(

@@ -21,7 +21,7 @@ const QUEUE_PRIORITIES = new Set(["LOW", "NORMAL", "HIGH", "URGENT"]);
 const DOCUMENT_STATUSES = new Set(["RECEIVED", "QUARANTINED", "STORED", "PARSING", "PARSED", "OCR_UNAVAILABLE", "PARSE_FAILED"]);
 
 function safeDocumentListReturn(value: string): string | null {
-  if (value.length > 600) return null;
+  if (value.length > 1800) return null;
   if (CASE_DOCUMENTS_BASE.test(value)) return value;
   const split = value.split("?");
   if (split.length !== 2 || !CASE_DOCUMENTS_BASE.test(split[0]!)) return null;
@@ -43,7 +43,7 @@ function safeDocumentListReturn(value: string): string | null {
 }
 
 function safeDocumentReviewReturn(value: string): string | null {
-  if (value.length > 1200) return null;
+  if (value.length > 3600) return null;
   const split = value.split("?");
   if (split.length > 2 || !DOCUMENT_BASE.test(split[0]!)) return null;
   if (split.length === 1) return value;
@@ -61,17 +61,19 @@ function safeDocumentReviewReturn(value: string): string | null {
 
 function safeQueueReturn(value: string): string | null {
   if (value === "/cases") return value;
-  if (value.length > 256 || !value.startsWith("/cases?")) return null;
+  if (value.length > 900 || !value.startsWith("/cases?")) return null;
   const query = new URLSearchParams(value.slice("/cases?".length));
   const keys = [...query.keys()];
-  if (!keys.length || keys.some(key => !["status", "priority", "case_ref", "assigned_to_me"].includes(key) || query.getAll(key).length !== 1)) return null;
+  if (!keys.length || keys.some(key => !["status", "priority", "case_ref", "alert_ref", "assigned_to_me"].includes(key) || query.getAll(key).length !== 1)) return null;
   const status = query.get("status"), priority = query.get("priority"), caseRef = query.get("case_ref");
   const assigned = query.get("assigned_to_me");
-  if ((status !== null && !QUEUE_STATUSES.has(status)) || (priority !== null && !QUEUE_PRIORITIES.has(priority)) || (caseRef !== null && !/^[0-9a-f]{8}$/i.test(caseRef)) || (assigned !== null && assigned !== "true")) return null;
+  const alertRef = query.get("alert_ref");
+  if ((status !== null && !QUEUE_STATUSES.has(status)) || (priority !== null && !QUEUE_PRIORITIES.has(priority)) || (caseRef !== null && !/^[0-9a-f]{8}$/i.test(caseRef)) || (alertRef !== null && !/^[A-Za-z0-9._:/-]{1,200}$/.test(alertRef)) || (assigned !== null && assigned !== "true")) return null;
   const safe = new URLSearchParams();
   if (status) safe.set("status", status);
   if (priority) safe.set("priority", priority);
   if (caseRef) safe.set("case_ref", caseRef.toLowerCase());
+  if (alertRef) safe.set("alert_ref", alertRef);
   if (assigned) safe.set("assigned_to_me", assigned);
   return `/cases?${safe}`;
 }
@@ -101,7 +103,7 @@ export function safeCaseQueue(value: unknown): string | null {
 }
 
 function safeCaseOverviewQueueReturn(value: string): string | null {
-  if (value.length > 600) return null;
+  if (value.length > 1800) return null;
   const parts = value.split("?");
   if (parts.length !== 2 || !CASE_QUEUE_CONTEXT_BASE.test(parts[0]!)) return null;
   const query = new URLSearchParams(parts[1]);
@@ -115,7 +117,7 @@ function safeCaseOverviewQueueReturn(value: string): string | null {
 }
 
 function safeReportQueueReturn(value: string): string | null {
-  if (value.length > 600) return null;
+  if (value.length > 1800) return null;
   const parts = value.split("?");
   if (parts.length !== 2 || !REPORT_BASE.test(parts[0]!)) return null;
   const query = new URLSearchParams(parts[1]);
@@ -129,7 +131,7 @@ function safeReportQueueReturn(value: string): string | null {
 }
 
 function safeEvidenceQueueReturn(value: string): string | null {
-  if (value.length > 600) return null;
+  if (value.length > 1800) return null;
   const parts = value.split("?");
   if (parts.length !== 2 || !EVIDENCE_BASE.test(parts[0]!)) return null;
   const query = new URLSearchParams(parts[1]);

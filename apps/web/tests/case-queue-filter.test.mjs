@@ -84,11 +84,27 @@ test("direct assignment filter is confirmed by the service and preserved across 
 });
 
 test("repeated queue filters never fall back to an unfiltered case list", async () => {
-  for (const key of ["case_ref", "status", "priority", "assigned_to_me", "cursor"]) {
+  for (const key of ["case_ref", "alert_ref", "status", "priority", "assigned_to_me", "cursor"]) {
     const calls = [];
     const html = renderToStaticMarkup(await page(calls)({ searchParams: Promise.resolve({ [key]: ["one", "two"] }) }));
     assert.deepEqual(calls, []);
     assert.ok(html.includes("provided more than once"));
     assert.ok(html.includes('href="/cases"'));
   }
+});
+
+test("exact alert reference is confirmed and preserved through queue navigation", async () => {
+  const calls = [];
+  const reference = "SRC:123/456";
+  const render = page(calls, () => ({ items: [], next_cursor: "next", applied_filters: { alert_ref: reference } }));
+  const html = renderToStaticMarkup(await render({ searchParams: Promise.resolve({ alert_ref: reference }) }));
+  assert.equal(calls[0][7], reference);
+  assert.ok(html.includes('href="/cases?alert_ref=SRC%3A123%2F456&amp;cursor=next"'));
+  const unsupported = renderToStaticMarkup(await page([], () => ({ items: [{ case_id: "unexpected" }], next_cursor: null }))({ searchParams: Promise.resolve({ alert_ref: reference }) }));
+  assert.ok(unsupported.includes("selected filter is unavailable"));
+  assert.ok(!unsupported.includes("unexpected"));
+  const invalidCalls = [];
+  const invalid = renderToStaticMarkup(await page(invalidCalls)({ searchParams: Promise.resolve({ alert_ref: "bad reference" }) }));
+  assert.deepEqual(invalidCalls, []);
+  assert.ok(invalid.includes("alert reference is invalid"));
 });
