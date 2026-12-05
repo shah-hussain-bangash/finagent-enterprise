@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { Empty, ErrorState, Field, Flash, Tabs, When } from "@/components/ui";
 import { type CaseStatus, load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { caseNotePath } from "@/lib/case-note-path";
 
 export interface CaseDetail {
   case_id: string;
@@ -66,7 +67,8 @@ export default async function CaseOverview({ params, searchParams }: {
   const requestedQueue = safeCaseReturn(sp.queue);
   const isInbox = requestedQueue === "/alerts/inbox" || requestedQueue?.startsWith("/alerts/inbox?");
   const queueHref = requestedQueue === "/cases" || requestedQueue?.startsWith("/cases?") || isInbox ? requestedQueue! : "/cases";
-  const returnPath = `/cases/${id}${focus ? `?notes_focus=${focus}` : before ? `?notes_before=${before}` : requestedQueue && (isInbox || requestedQueue === "/cases" || requestedQueue.startsWith("/cases?")) ? `?${new URLSearchParams({ queue: queueHref })}` : ""}`;
+  const context = requestedQueue && (isInbox || requestedQueue === "/cases" || requestedQueue.startsWith("/cases?")) ? queueHref : null;
+  const returnPath = caseNotePath(id, context, focus ? { key: "notes_focus", id: focus } : before ? { key: "notes_before", id: before } : undefined);
   await requireSession(returnPath);
   const conflict = typeof sp.error === "string" && sp.error.startsWith("VERSION_CONFLICT:");
   const uncertainAction = conflict || (typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:"));
@@ -164,11 +166,11 @@ export default async function CaseOverview({ params, searchParams }: {
       ) : null}
 
       <h2 id="case-notes">Case notes</h2>
-      {notes.data && <CaseNoteSearch caseId={id} />}
+      {notes.data && <CaseNoteSearch caseId={id} queue={context} />}
       {notes.error && <ErrorState error={notes.error} what="Case notes" />}
       {((sp.notes_before && !before) || (sp.notes_focus && !focus)) && <p role="alert">The notes page reference is invalid; showing the available notes.</p>}
-      {notes.data && <>{notes.data.items.length === 0 ? <Empty>{before ? "No older notes were returned." : "No case notes have been recorded."}</Empty> : <ol>{notes.data.items.map((note) => <li key={note.note_id} id={`note-${note.note_id}`}><p style={{whiteSpace: "pre-wrap"}}>{note.body ?? "Note content is unavailable."}</p><small>Note {note.note_id.slice(0, 8)} · Author {note.author_id} · <When iso={note.created_at} />{note.follow_up_to && <> · <Link href={`/cases/${id}?${new URLSearchParams({ notes_focus: note.follow_up_to })}#note-${note.follow_up_to}`}>Open original note {note.follow_up_to.slice(0, 8)}</Link></>}</small></li>)}</ol>}{notes.data.has_more && notes.data.next_before && <p><Link href={`/cases/${id}?${new URLSearchParams({ notes_before: notes.data.next_before })}#case-notes`}>Older notes →</Link></p>}{(before || focus) && <p><Link href={`/cases/${id}#case-notes`}>← Latest notes</Link></p>}</>}
-      {notes.data && c.can_add_notes && !uncertainAction && <CaseNoteForm caseId={id} noteId={randomUUID()} previousNotes={notes.data.items} />}
+      {notes.data && <>{notes.data.items.length === 0 ? <Empty>{before ? "No older notes were returned." : "No case notes have been recorded."}</Empty> : <ol>{notes.data.items.map((note) => <li key={note.note_id} id={`note-${note.note_id}`}><p style={{whiteSpace: "pre-wrap"}}>{note.body ?? "Note content is unavailable."}</p><small>Note {note.note_id.slice(0, 8)} · Author {note.author_id} · <When iso={note.created_at} />{note.follow_up_to && <> · <Link href={`${caseNotePath(id, context, { key: "notes_focus", id: note.follow_up_to })}#note-${note.follow_up_to}`}>Open original note {note.follow_up_to.slice(0, 8)}</Link></>}</small></li>)}</ol>}{notes.data.has_more && notes.data.next_before && <p><Link href={`${caseNotePath(id, context, { key: "notes_before", id: notes.data.next_before })}#case-notes`}>Older notes →</Link></p>}{(before || focus) && <p><Link href={`${caseNotePath(id, context)}#case-notes`}>← Latest notes</Link></p>}</>}
+      {notes.data && c.can_add_notes && !uncertainAction && <CaseNoteForm caseId={id} noteId={randomUUID()} previousNotes={notes.data.items} queue={context} />}
       {notes.data && c.notes_require_mfa && <p className="warn">Additional authentication is required to add a note. <Link href="/security">Open account security</Link></p>}
 
       <h2>Status timeline</h2>

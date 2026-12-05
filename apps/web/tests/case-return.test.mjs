@@ -71,11 +71,17 @@ test("case overview restores only a validated queue or alert inbox after sign-in
     assert.equal(safeCaseReturn(report), report);
     const currentReport = `/cases/${id}/report?${new URLSearchParams({ queue })}`;
     assert.equal(safeCaseReturn(currentReport), currentReport);
+    for (const key of ["notes_focus", "notes_before"]) {
+      const notePath = `/cases/${id}?${new URLSearchParams({ [key]: id, queue })}`;
+      assert.equal(safeCaseReturn(notePath), notePath);
+      assert.equal(safeCaseReturn(`/cases/${id}?${new URLSearchParams({ [key]: "bad", queue })}`), null);
+    }
   }
   for (const queue of ["//example.com", "/alerts/inbox?status=ASSIGNED&status=REWORK", "/cases?next=https://example.com"]) {
     assert.equal(safeCaseReturn(`/cases/${id}?${new URLSearchParams({ queue })}`), null);
   }
   assert.equal(safeCaseReturn(`/cases/${id}?queue=%2Fcases&queue=%2Fcases`), null);
+  assert.equal(safeCaseReturn(`/cases/${id}?notes_focus=${id}&notes_before=${id}&queue=%2Fcases`), null);
   assert.equal(safeCaseReturn(`/cases/${id}/report?v=0&queue=%2Fcases`), null);
   assert.equal(safeCaseReturn(`/cases/${id}/report?v=1&queue=%2F%2Fexample.com`), null);
   assert.equal(safeCaseReturn(`/cases/${id}/report?v=1&v=2&queue=%2Fcases`), null);

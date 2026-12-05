@@ -25,7 +25,9 @@ def test_uncertain_case_note_keeps_draft_and_prevents_resubmit(stack, client, to
         try:
             page = browser.new_page()
             sign_in(page, stack["web"], analyst)
-            page.goto(f"{stack['web']}/cases/{case_id}")
+            inbox = "/alerts/inbox?status=ASSIGNED"
+            case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
+            page.goto(f"{stack['web']}{case_path}")
             note = page.get_by_label("Analyst note")
             note.fill("Synthetic note saved despite lost response")
             page.get_by_role("button", name="Record note").click()
@@ -34,6 +36,9 @@ def test_uncertain_case_note_keeps_draft_and_prevents_resubmit(stack, client, to
             expect(page.get_by_role("button", name="Record note")).to_have_count(0)
             expect(page.get_by_role("link", name="Open recorded notes in a new tab")).to_have_attribute(
                 "target", "_blank"
+            )
+            expect(page.get_by_role("link", name="Open recorded notes in a new tab")).to_have_attribute(
+                "href", f"{case_path}#case-notes"
             )
             assert stack["proxy"].dropped_statuses == [201]
             response = client.get(f"/api/v1/cases/{case_id}/notes", headers=token(analyst))
@@ -56,7 +61,9 @@ def test_expired_case_note_keeps_unsaved_text(stack, client, token):  # type: ig
         try:
             page = browser.new_page()
             sign_in(page, stack["web"], analyst)
-            page.goto(f"{stack['web']}/cases/{case_id}")
+            inbox = "/alerts/inbox?status=ASSIGNED"
+            case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
+            page.goto(f"{stack['web']}{case_path}")
             note = page.get_by_label("Analyst note")
             note.fill("Synthetic unsaved investigation note")
             page.get_by_role("button", name="Record note").click()
@@ -65,6 +72,9 @@ def test_expired_case_note_keeps_unsaved_text(stack, client, token):  # type: ig
             expect(page.get_by_role("button", name="Record note")).to_have_count(0)
             expect(page.get_by_role("link", name="Sign in in a new tab")).to_have_attribute(
                 "target", "_blank"
+            )
+            expect(page.get_by_role("link", name="Sign in in a new tab")).to_have_attribute(
+                "href", f"/signin?{urlencode({'expired': '1', 'returnTo': case_path})}"
             )
             assert stack["proxy"].rejected_auth == 1
             response = client.get(f"/api/v1/cases/{case_id}/notes", headers=token(analyst))

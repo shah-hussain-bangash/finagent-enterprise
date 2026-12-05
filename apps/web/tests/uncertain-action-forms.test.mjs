@@ -33,6 +33,7 @@ for (const [component, action, props, button, refresh] of [
     const mocks = {
       "@/lib/case-navigation": { caseUpdatePath: (id, _queue, kind, message) => `/cases/${id}?${kind}=${encodeURIComponent(message)}` },
       "@/lib/document-upload-return": { documentUploadReturn: (id, back, notice) => `${back ?? `/cases/${id}/documents`}${notice ? `?${new URLSearchParams({ [notice.kind]: notice.message })}` : ""}` },
+      "@/lib/case-note-path": { caseNotePath: (id) => `/cases/${id}` },
       react: hooks,
       "@/app/actions": { [action]: async () => ({ ok: false, uncertain: true, message: "Outcome unknown", back: props.returnPath }) },
       "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },

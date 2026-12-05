@@ -2,6 +2,7 @@
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CASE_PATH = new RegExp(`^/cases/${UUID}(?:/(?:evidence|documents|report|agents|audit))?$`, "i");
 const CASE_QUEUE_CONTEXT_BASE = new RegExp(`^/cases/${UUID}(?:/(?:evidence|audit|agents))?$`, "i");
+const CASE_OVERVIEW_BASE = new RegExp(`^/cases/${UUID}$`, "i");
 const CASE_NOTES_PATH = new RegExp(`^/cases/${UUID}\\?notes_(?:focus|before)=${UUID}$`, "i");
 const REPORT_VERSION_PATH = new RegExp(`^/cases/${UUID}/report\\?v=[1-9][0-9]{0,8}$`, "i");
 const REPORT_BASE = new RegExp(`^/cases/${UUID}/report$`, "i");
@@ -104,10 +105,13 @@ function safeCaseOverviewQueueReturn(value: string): string | null {
   const parts = value.split("?");
   if (parts.length !== 2 || !CASE_QUEUE_CONTEXT_BASE.test(parts[0]!)) return null;
   const query = new URLSearchParams(parts[1]);
-  if ([...query.keys()].length !== 1 || query.getAll("queue").length !== 1) return null;
+  const keys = [...query.keys()];
+  if (query.getAll("queue").length !== 1 || keys.some(key => !["queue", "notes_focus", "notes_before"].includes(key) || query.getAll(key).length !== 1)) return null;
+  const focus = query.get("notes_focus"), before = query.get("notes_before");
+  if ((focus && (!CASE_OVERVIEW_BASE.test(parts[0]!) || !ITEM_ID.test(focus))) || (before && (!CASE_OVERVIEW_BASE.test(parts[0]!) || !ITEM_ID.test(before))) || (focus && before) || (focus === "") || (before === "")) return null;
   const queue = query.get("queue")!;
   const safeQueue = safeCaseQueue(queue);
-  return safeQueue ? `${parts[0]}?${new URLSearchParams({ queue: safeQueue })}` : null;
+  return safeQueue ? `${parts[0]}?${new URLSearchParams({ ...(focus ? { notes_focus: focus } : {}), ...(before ? { notes_before: before } : {}), queue: safeQueue })}` : null;
 }
 
 function safeReportQueueReturn(value: string): string | null {

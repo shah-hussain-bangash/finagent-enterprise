@@ -13,6 +13,7 @@ function loadPage(runResult, sessionPaths = []) {
   const mocks = {
     "@/lib/case-navigation": { caseUpdatePath: (id, _queue, kind, message) => `/cases/${id}?${kind}=${encodeURIComponent(message)}` },
     "@/lib/case-return": { safeCaseReturn: (value) => value === "/alerts/inbox?status=ASSIGNED" ? value : null },
+    "@/lib/case-note-path": { caseNotePath: (id, queue) => `/cases/${id}${queue ? `?${new URLSearchParams({ queue })}` : ""}` },
     "@/components/CaseAssignmentForm": { CaseAssignmentForm: () => null },
     "@/components/CasePriorityForm": { CasePriorityForm: () => null },
     "@/components/CaseNoteForm": { CaseNoteForm: () => null },
