@@ -43,6 +43,21 @@ def test_synthetic_cheque_extraction_preserves_uncertainty_and_provenance() -> N
     assert all(field.value_state == "EXTRACTION_FAILED" for field in unreadable)
 
 
+def test_synthetic_cheque_pdf_can_be_parsed_and_reviewed() -> None:
+    document = fx.cheque_pdf()
+    assert formats.check("application/pdf", document).ok
+    parsed = parse("application/pdf", document, LIMITS)
+    assert parsed["status"] == parsers.PARSED
+    fields = {field.field_key: field for field in extract("CHEQUE", parsed)}
+    assert fields["cheque_number"].value_text == "DEMO-1234"
+    assert fields["cheque_date"].value_text == "2026-01-12"
+    assert fields["cheque_amount"].currency == "AED"
+    assert fields["payee"].value_text == "Synthetic Person"
+    assert fields["bank_name"].value_text == "Synthetic Bank"
+    assert all(field.page == 1 for field in fields.values())
+    assert fields["payee"].validation_status == "UNVERIFIED"
+
+
 @pytest.mark.req("FR-013", "DIR-014", "SPR-017")
 def test_declared_type_must_match_signature() -> None:
     assert formats.check("application/pdf", fx.passport_pdf()).ok
