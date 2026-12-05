@@ -41,7 +41,8 @@ export default async function EvidencePage({ params, searchParams }: {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const requestedItem = typeof sp.item === "string" && uuid.test(sp.item) ? sp.item.toLowerCase() : null;
   const queue = safeCaseQueue(sp.queue);
-  const returnPath = `/cases/${id}/evidence${requestedItem ? `?item=${requestedItem}` : queue ? `?${new URLSearchParams({ queue })}` : ""}`;
+  const evidenceParams = new URLSearchParams({ ...(requestedItem ? { item: requestedItem } : {}), ...(queue ? { queue } : {}) });
+  const returnPath = `/cases/${id}/evidence${evidenceParams.size ? `?${evidenceParams}` : ""}`;
   await requireSession(returnPath);
   const uncertainAction = typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:");
   const { data, error } = await load<Evidence>(`/api/v1/cases/${id}/evidence`, returnPath);
@@ -55,7 +56,7 @@ export default async function EvidencePage({ params, searchParams }: {
       {error ? <ErrorState error={error} what="Evidence" /> : null}
       {data ? (
         <>
-          <EvidenceSearch caseId={id} />
+          <EvidenceSearch caseId={id} queue={queue} />
           <h2>Gaps and limitations ({data.requirements_version})</h2>
           {data.gaps.length === 0 ? <Empty>No gaps were returned by the current evidence checklist. Review the sources before making a decision.</Empty> : (
             <ul>
@@ -110,7 +111,7 @@ export default async function EvidencePage({ params, searchParams }: {
           <tbody>
             {snaps.data.items.map((s) => (
               <tr key={s.snapshot_id}>
-                <td><Link href={`/cases/${id}/evidence/${s.snapshot_id}`}>View version {s.version_no}</Link> <span className="muted">{s.snapshot_id.slice(0, 8)}</span></td>
+                <td><Link href={`/cases/${id}/evidence/${s.snapshot_id}${queue ? `?${new URLSearchParams({ queue })}` : ""}`}>View version {s.version_no}</Link> <span className="muted">{s.snapshot_id.slice(0, 8)}</span></td>
                 <td><span className={`badge badge-${s.completeness_status.toLowerCase()}`}>{s.completeness_status}</span></td>
                 <td>{s.open_conflicts}</td>
                 <td>{s.gaps.length}</td>

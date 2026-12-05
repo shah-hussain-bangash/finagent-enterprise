@@ -127,3 +127,15 @@ test("document return paths preserve validated filters and reject unsafe nested 
   assert.equal(safeCaseReturn(`/cases/${id}/evidence?item=${id}`), `/cases/${id}/evidence?item=${id}`);
   assert.equal(safeCaseReturn(`/cases/${id}/evidence?item=${id}&next=//evil.example`), null);
 });
+
+test("selected evidence and snapshots retain a validated queue and reject unsafe query values", () => {
+  const queue = "/alerts/inbox?status=ASSIGNED";
+  for (const base of [`/cases/${id}/evidence`, `/cases/${id}/evidence/${id}`]) {
+    const path = `${base}?${new URLSearchParams({ item: id, queue })}`;
+    assert.equal(safeCaseReturn(path), path);
+    assert.equal(safeCaseReturn(`${base}?${new URLSearchParams({ item: "bad", queue })}`), null);
+    assert.equal(safeCaseReturn(`${base}?${new URLSearchParams({ item: id, queue: "//example.com" })}`), null);
+    assert.equal(safeCaseReturn(`${path}&item=${id}`), null);
+    assert.equal(safeCaseReturn(`${path}&next=%2F%2Fexample.com`), null);
+  }
+});

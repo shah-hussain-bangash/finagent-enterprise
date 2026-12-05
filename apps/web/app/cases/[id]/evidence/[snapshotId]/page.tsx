@@ -3,6 +3,7 @@ import { CasePageHeading } from "@/components/CasePageHeading";
 import { Empty, ErrorState, Json, Tabs, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { safeCaseQueue } from "@/lib/case-return";
 import { DocumentEvidenceLink } from "@/components/DocumentEvidenceLink";
 
 interface SnapshotItem {
@@ -44,13 +45,15 @@ export default async function SnapshotPage({ params, searchParams }: {
     return <section><h1>Snapshot unavailable</h1><p>The requested snapshot identifier is invalid.</p></section>;
   }
   const requestedItem = typeof query.item === "string" && uuid.test(query.item) ? query.item.toLowerCase() : null;
-  const path = `/cases/${id}/evidence/${snapshotId}${requestedItem ? `?item=${requestedItem}` : ""}`;
+  const queue = safeCaseQueue(query.queue);
+  const selected = new URLSearchParams({ ...(requestedItem ? { item: requestedItem } : {}), ...(queue ? { queue } : {}) });
+  const path = `/cases/${id}/evidence/${snapshotId}${selected.size ? `?${selected}` : ""}`;
   await requireSession(path);
   const { data, error } = await load<Snapshot>(`/api/v1/cases/${id}/snapshots/${snapshotId}`, path);
   return <section className="case-journey" aria-labelledby="h">
-    <CasePageHeading caseId={id} title="Evidence snapshot" description="Inspect the source versions captured in this snapshot." />
-    <Tabs caseId={id} active="/evidence" />
-    <p><Link href={`/cases/${id}/evidence`}>← Back to evidence</Link></p>
+    <CasePageHeading caseId={id} title="Evidence snapshot" description="Inspect the source versions captured in this snapshot." queue={queue} />
+    <Tabs caseId={id} active="/evidence" queue={queue} />
+    <p><Link href={`/cases/${id}/evidence${queue ? `?${new URLSearchParams({ queue })}` : ""}`}>← Back to evidence</Link></p>
     {error && <ErrorState error={error} what="Evidence snapshot" />}
     {data && <>
       <h2>Snapshot version {data.version_no}</h2>
