@@ -13,7 +13,7 @@ export function EvidenceReference({ reference, caseId, snapshotId, queue }: {
     const selected = match[1]!.toLowerCase();
     const safeQueue = safeCaseQueue(queue);
     const params = new URLSearchParams({ item: selected, ...(safeQueue ? { queue: safeQueue } : {}) });
-    return <Link href={`/cases/${encodeURIComponent(caseId)}/evidence/${encodeURIComponent(snapshotId)}?${params}#evidence-${selected}`}>{reference}</Link>;
+    return <a href={`/cases/${encodeURIComponent(caseId)}/evidence/${encodeURIComponent(snapshotId)}?${params}#evidence-${selected}`}>{reference}</a>;
   }
   const policy = POLICY_REF.exec(reference);
   if (policy) return <Link href={`/policies/chunks/${policy[1]!.toLowerCase()}`}>{reference}</Link>;
