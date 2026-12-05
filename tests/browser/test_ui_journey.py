@@ -476,7 +476,7 @@ def test_analyst_and_reviewer_complete_a_case_in_the_browser(stack, client, toke
         page.get_by_role("link", name=case_id[:8]).click()
         case_url = re.compile(rf"^{re.escape(web)}/cases/{re.escape(case_id)}(?:\?|$)")
         page.wait_for_url(case_url, timeout=30_000)
-        assert "Assigned" in page.locator("main").inner_text()
+        expect(page.get_by_label("Case status: Assigned")).to_be_visible(timeout=30_000)
         action_events: list[str] = []
         page.on(
             "response",
