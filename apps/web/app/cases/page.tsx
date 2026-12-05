@@ -78,7 +78,7 @@ export default async function Cases({ searchParams }: { searchParams: Promise<Re
           <tbody>
             {page.items.map((c) => (
               <tr key={c.case_id}>
-                <td><Link href={`/cases/${c.case_id}?${new URLSearchParams({ queue: returnTo })}`}>{c.case_id.slice(0, 8)}</Link></td>
+                <td><a href={`/cases/${c.case_id}?${new URLSearchParams({ queue: returnTo })}`}>{c.case_id.slice(0, 8)}</a></td>
                 <td><StatusBadge status={c.status} /></td>
                 <td>{c.priority}</td>
                 <td>{c.alert_type} - {c.source_alert_id}</td>

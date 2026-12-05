@@ -474,6 +474,8 @@ def test_analyst_and_reviewer_complete_a_case_in_the_browser(stack, client, toke
         assert page.locator("html").get_attribute("lang") == "en"
         page.goto(f"{web}/cases")
         page.get_by_role("link", name=case_id[:8]).click()
+        case_url = re.compile(rf"^{re.escape(web)}/cases/{re.escape(case_id)}(?:\?|$)")
+        page.wait_for_url(case_url, timeout=30_000)
         assert "Assigned" in page.locator("main").inner_text()
         action_events: list[str] = []
         page.on(

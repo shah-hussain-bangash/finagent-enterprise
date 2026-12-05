@@ -54,6 +54,7 @@ test("navigates two full synthetic case pages without losing the status filter",
   const first = renderToStaticMarkup(await queue({ searchParams: Promise.resolve({ status: "INVESTIGATING" }) }));
   assert.equal((first.match(/alert-\d+/g) ?? []).length, pageSize);
   assert.match(first, /alert-0/);
+  assert.ok(first.includes('<a href="/cases/00000000-aaaa-4aaa-8aaa-aaaaaaaaaaaa?queue=%2Fcases%3Fstatus%3DINVESTIGATING">'));
   assert.doesNotMatch(first, /alert-50(?:<|\s)/);
   assert.ok(first.includes('href="/cases?status=INVESTIGATING&amp;cursor=next+%2F%2B"'));
   const second = renderToStaticMarkup(await queue({ searchParams: Promise.resolve({ status: "INVESTIGATING", cursor: "next /+" }) }));
