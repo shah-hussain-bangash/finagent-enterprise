@@ -24,6 +24,25 @@ from tests import doc_fixtures as fx
 LIMITS = ParseLimits()
 
 
+def test_synthetic_cheque_extraction_preserves_uncertainty_and_provenance() -> None:
+    result = extract("CHEQUE", {"status": "PARSED", "segments": [{"page": 1, "text": (
+        "Cheque number: ABC-1234\nCheque date: 2026-01-12\nCheque amount: AED 100.00\n"
+        "Payee: Synthetic Person\nBank name: Synthetic Bank\nCheque amount: AED 200.00"
+    )}]})
+    amounts = [field for field in result if field.field_key == "cheque_amount"]
+    assert len(amounts) == 2 and all(field.validation_status == "CONFLICTING" for field in amounts)
+    assert all(field.page == 1 and field.currency == "AED" for field in amounts)
+    assert next(field for field in result if field.field_key == "payee").validation_status == "UNVERIFIED"
+    invalid = extract("CHEQUE", {"status": "PARSED", "segments": [{"text": "Cheque amount: 100"}]})
+    assert (
+        next(field for field in invalid if field.field_key == "cheque_amount").validation_status
+        == "INVALID_FORMAT"
+    )
+    assert next(field for field in invalid if field.field_key == "cheque_date").value_state == "MISSING"
+    unreadable = extract("CHEQUE", {"status": "OCR_UNAVAILABLE"})
+    assert all(field.value_state == "EXTRACTION_FAILED" for field in unreadable)
+
+
 @pytest.mark.req("FR-013", "DIR-014", "SPR-017")
 def test_declared_type_must_match_signature() -> None:
     assert formats.check("application/pdf", fx.passport_pdf()).ok

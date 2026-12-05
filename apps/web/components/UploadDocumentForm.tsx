@@ -43,8 +43,10 @@ export function UploadDocumentForm({caseId, requestKey, returnPath}: {caseId: st
         <option value="PROOF_OF_ADDRESS">Proof of address</option>
         <option value="BANK_STATEMENT">Bank statement</option>
         <option value="SOURCE_OF_FUNDS">Source of funds</option>
+        <option value="CHEQUE">Cheque (synthetic text document)</option>
         <option value="OTHER">Other</option>
       </select>
+      <p className="muted">Cheque review is a synthetic preview: use readable PDF or DOCX text. Scanned images and OCR are not supported. Extracted values require human verification.</p>
       <SubmitButton>Upload</SubmitButton>
     </>}
   </form>;

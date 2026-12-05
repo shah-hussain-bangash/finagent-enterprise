@@ -12,7 +12,7 @@ interface Doc {
   status: string | null; status_reason: string | null; next_action: string | null; created_at: string;
 }
 const STATUSES = ["RECEIVED", "QUARANTINED", "STORED", "PARSING", "PARSED", "OCR_UNAVAILABLE", "PARSE_FAILED"];
-const TYPES = ["PASSPORT", "PROOF_OF_ADDRESS", "BANK_STATEMENT", "SOURCE_OF_FUNDS", "OTHER"];
+const TYPES = ["PASSPORT", "PROOF_OF_ADDRESS", "BANK_STATEMENT", "SOURCE_OF_FUNDS", "CHEQUE", "OTHER"];
 
 export default async function Documents({ params, searchParams }: {
   params: Promise<{ id: string }>;

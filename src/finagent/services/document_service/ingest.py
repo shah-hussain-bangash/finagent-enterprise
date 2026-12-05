@@ -33,7 +33,7 @@ from finagent.services.audit_service import writer as audit
 from finagent.services.case_service.queries import load_scoped_case
 from finagent.services.case_service.transitions import Actor
 
-DocumentType = Literal["PASSPORT", "PROOF_OF_ADDRESS", "BANK_STATEMENT", "SOURCE_OF_FUNDS", "OTHER"]
+DocumentType = Literal["PASSPORT", "PROOF_OF_ADDRESS", "BANK_STATEMENT", "SOURCE_OF_FUNDS", "CHEQUE", "OTHER"]
 _UNSAFE = re.compile(r"[^A-Za-z0-9._ ()-]")
 UPLOAD_OPERATION = "documents.upload"
 
