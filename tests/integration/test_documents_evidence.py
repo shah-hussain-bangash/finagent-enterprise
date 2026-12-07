@@ -9,8 +9,10 @@ import base64
 import hashlib
 import hmac
 import json
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -34,6 +36,7 @@ from finagent.database.models import (
 from finagent.database.seeds import sid
 from finagent.database.session import session_factory, transaction
 from finagent.documents.extraction import typed_field
+from finagent.documents.ocr import TesseractOcrProvider
 from finagent.documents.runtime import sandbox_config
 from finagent.integrations.factory import ConnectorFactory
 from finagent.integrations.tool_gateway.gateway import ExecutionContext, ToolGateway
@@ -84,6 +87,39 @@ def case(client: Any, token: Any) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ ingestion and processing
+def test_synthetic_scanned_cheque_ocr_to_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    if not shutil.which("tesseract") or not shutil.which("pdftoppm"):
+        pytest.skip("Local Tesseract and pdftoppm are required; OCR was not run")
+    case_id, analyst = case
+    sample = (Path(__file__).parents[1] / "fixtures" / "synthetic-scanned-cheque.pdf").read_bytes()
+    response = upload(client, token, analyst, case_id, sample, doc_type="CHEQUE", filename="scanned.pdf")
+    assert response.status_code == 201, response.text
+    doc = response.json()
+    cfg = ProcessingConfig(
+        sandbox_config(settings), settings.document_max_attempts, ocr=TesseractOcrProvider()
+    )
+    factory = session_factory(settings.database_url.get_secret_value())
+    assert process_pending(factory, client.app.state.document_ports.store, cfg) == [
+        (doc["versions"][0]["version_id"], "PARSED")
+    ]
+    result = client.get(f"/api/v1/documents/{doc['document_id']}", headers=token(analyst))
+    assert result.status_code == 200
+    fields = {field["field_key"]: field for field in result.json()["fields"]}
+    assert fields["cheque_number"]["value"] == "DEMO-1234"
+    assert fields["cheque_amount"]["value"] == "AED 100.00"
+    assert all(field["validation_status"] == "UNVERIFIED" and field["page"] == 1 for field in fields.values())
+    with transaction(factory) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "DOCUMENT_EXTRACTION",
+                EvidenceItem.source_ref == doc["document_id"],
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+
+
 def test_synthetic_cheque_upload_processing_and_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
     case_id, analyst = case
     rejected = upload(
