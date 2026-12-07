@@ -81,6 +81,13 @@ export default async function Home() {
         {canReadCases && <Link href="/escalations">Open escalations</Link>}
         {canOpenPreview && <Link href="/capabilities">View all capabilities</Link>}
       </nav>
+      {canReadCases && <section className="overview-worklist" aria-labelledby="cheque-review-heading">
+        <p className="portal-eyebrow">SYNTHETIC DOCUMENT REVIEW</p>
+        <h2 id="cheque-review-heading">Cheque review</h2>
+        <p>Choose an accessible case, open Documents and select Cheque to upload a text-readable synthetic PDF or DOCX. Human review is required.</p>
+        <p>Cheque photos, scanned images and automatic authenticity checks are not supported yet. Upload availability depends on your access and the case status.</p>
+        <Link href="/cases">Choose a case for cheque review →</Link>
+      </section>}
       {error ? <ErrorState error={error} what="Overview" /> : null}
       {canOpenPreview && <section className="dashboard-improvements" aria-labelledby="improvement-heading">
         <div className="overview-worklist-header"><div><p className="portal-eyebrow">NEXT DEVELOPMENT STEPS</p><h2 id="improvement-heading">Improvement priorities</h2></div><Link href="/capabilities">View capability map →</Link></div>
