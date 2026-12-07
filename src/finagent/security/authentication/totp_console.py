@@ -6,6 +6,7 @@ import base64
 import getpass
 import os
 import secrets
+import sys
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -18,7 +19,7 @@ from finagent.security.authentication import totp
 from finagent.services.audit_service import writer as audit
 
 
-def main() -> None:
+def main(operation: str = "enroll") -> None:
     settings = get_settings()
     totp.require_enabled(settings)
     url = os.environ.get("FINAGENT_MIGRATION_DATABASE_URL")
@@ -26,6 +27,48 @@ def main() -> None:
         raise SystemExit("Owner configuration required")
     principal_id = UUID(input("Existing human principal ID: ").strip())
     factory = session_factory(url)
+    if operation == "revoke":
+        reason = input("Reason for revocation: ").strip()
+        if len(reason) < 10 or len(reason) > 200:
+            raise SystemExit("A reason of 10 to 200 characters is required")
+        if input("Type REVOKE to disable the existing authenticator: ").strip() != "REVOKE":
+            raise SystemExit("Cancelled; no change made")
+        with transaction(factory) as session:
+            principal = session.scalar(
+                select(Principal).where(Principal.id == principal_id).with_for_update()
+            )
+            tenant = session.get(Tenant, principal.tenant_id) if principal else None
+            credential = session.scalar(
+                select(PasswordCredential).where(PasswordCredential.principal_id == principal_id)
+            )
+            if (
+                principal is None
+                or principal.kind != "USER"
+                or tenant is None
+                or not tenant.is_synthetic
+                or credential is None
+            ):
+                raise SystemExit("Synthetic human account required")
+            factor = totp.factor_for(session, credential, lock=True)
+            if factor is None or not factor.enabled:
+                raise SystemExit("No active authenticator; no change made")
+            factor.enabled = False
+            factor.version += 1
+            audit.record(
+                session,
+                tenant_id=tenant.id,
+                action="totp_revoked",
+                object_type="totp_factor",
+                object_id=str(factor.id),
+                outcome="SUCCESS",
+                actor_principal_id=None,
+                actor_kind="SYSTEM",
+                details={"reason": reason},
+            )
+        print("AUTHENTICATOR_REVOKED; SESSION_GRANTS_INVALIDATED")
+        return
+    if operation != "enroll":
+        raise SystemExit("Unsupported operation")
     # Check before showing a secret; never silently replace an enrolled authenticator.
     with transaction(factory) as session:
         principal = session.get(Principal, principal_id)
@@ -43,7 +86,8 @@ def main() -> None:
             or not credential.enabled
         ):
             raise SystemExit("Active synthetic tenant and password account required")
-        if totp.factor_for(session, credential) is not None:
+        existing_factor = totp.factor_for(session, credential)
+        if existing_factor is not None and existing_factor.enabled:
             raise SystemExit("Authenticator already enrolled; no replacement made")
         tenant_id = tenant.id
     secret = secrets.token_bytes(20)
@@ -73,16 +117,22 @@ def main() -> None:
             or not tenant.is_synthetic
             or credential is None
             or not credential.enabled
-            or totp.factor_for(session, credential) is not None
+            or ((current := totp.factor_for(session, credential, lock=True)) is not None and current.enabled)
         ):
             raise SystemExit("Account changed during enrollment; no factor saved")
-        factor = TotpFactor(
-            tenant_id=tenant_id,
-            principal_id=principal_id,
-            encrypted_secret=totp.seal(settings, tenant_id, principal_id, secret),
-            last_counter=counter,
-        )
-        session.add(factor)
+        if current is None:
+            factor = TotpFactor(
+                tenant_id=tenant_id,
+                principal_id=principal_id,
+                encrypted_secret=totp.seal(settings, tenant_id, principal_id, secret),
+                last_counter=counter,
+            )
+            session.add(factor)
+        else:
+            factor = current
+            factor.encrypted_secret = totp.seal(settings, tenant_id, principal_id, secret)
+            factor.enabled, factor.version, factor.last_counter = True, factor.version + 1, counter
+            factor.failed_attempts, factor.locked_until = 0, None
         session.flush()
         audit.record(
             session,
@@ -99,4 +149,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main("revoke" if sys.argv[1:] == ["--revoke"] else "enroll" if not sys.argv[1:] else "invalid")
