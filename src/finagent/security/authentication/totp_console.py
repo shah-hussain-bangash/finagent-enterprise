@@ -8,6 +8,7 @@ import os
 import secrets
 import sys
 from datetime import UTC, datetime
+from urllib.parse import quote
 from uuid import UUID
 
 from sqlalchemy import select
@@ -95,7 +96,20 @@ def main(operation: str = "enroll") -> None:
     print("PRIVATE AUTHENTICATOR SETUP: do not paste this screen into chat or save it in reports.")
     print("Add a manual account in your authenticator app: FinAgent local synthetic reviewer.")
     print("Type: time-based; SHA1; 6 digits; 30 seconds.")
-    print("Setup key: " + encoded)
+    try:
+        import qrcode
+    except ImportError:
+        print("Setup key: " + encoded)
+    else:
+        uri = (
+            f"otpauth://totp/{quote('FinAgent:Local reviewer')}?secret={encoded}"
+            "&issuer=FinAgent&algorithm=SHA1&digits=6&period=30"
+        )
+        qr = qrcode.QRCode(border=2)
+        qr.add_data(uri)
+        qr.make(fit=True)
+        print("Scan this PRIVATE QR code with your authenticator app. Never share it.")
+        qr.print_ascii(invert=True)
     code = getpass.getpass("Authenticator code (hidden): ").strip()
     counter = totp.matching_counter(secret, code, datetime.now(UTC))
     if counter is None:
