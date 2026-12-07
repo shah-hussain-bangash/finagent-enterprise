@@ -20,6 +20,34 @@ from finagent.security.authentication import totp
 from finagent.services.audit_service import writer as audit
 
 
+def _show_private_qr(uri: str) -> None:
+    """Show the enrollment secret only in a temporary local window, never in terminal output."""
+    import tkinter as tk
+
+    import qrcode
+
+    qr = qrcode.QRCode(border=4)
+    qr.add_data(uri)
+    qr.make(fit=True)
+    matrix = qr.get_matrix()
+    scale = 7
+    window = tk.Tk()
+    window.title("FinAgent private authenticator setup")
+    tk.Label(window, text="Scan with your authenticator app. Do not share this window.").pack(padx=12, pady=8)
+    canvas = tk.Canvas(
+        window, width=len(matrix) * scale, height=len(matrix) * scale, bg="white", highlightthickness=0
+    )
+    canvas.pack(padx=12)
+    for y, row in enumerate(matrix):
+        for x, dark in enumerate(row):
+            if dark:
+                canvas.create_rectangle(
+                    x * scale, y * scale, (x + 1) * scale, (y + 1) * scale, fill="black", outline="black"
+                )
+    tk.Button(window, text="I have scanned the code", command=window.destroy).pack(pady=10)
+    window.mainloop()
+
+
 def main(operation: str = "enroll") -> None:
     settings = get_settings()
     totp.require_enabled(settings)
@@ -96,20 +124,15 @@ def main(operation: str = "enroll") -> None:
     print("PRIVATE AUTHENTICATOR SETUP: do not paste this screen into chat or save it in reports.")
     print("Add a manual account in your authenticator app: FinAgent local synthetic reviewer.")
     print("Type: time-based; SHA1; 6 digits; 30 seconds.")
-    try:
-        import qrcode
-    except ImportError:
-        print("Setup key: " + encoded)
+    uri = (
+        f"otpauth://totp/{quote('FinAgent:Local reviewer')}?secret={encoded}"
+        "&issuer=FinAgent&algorithm=SHA1&digits=6&period=30"
+    )
+    if os.environ.get("FINAGENT_TOTP_QR_WINDOW") == "true":
+        print("A private QR window will open. Scan it, then close it to continue.")
+        _show_private_qr(uri)
     else:
-        uri = (
-            f"otpauth://totp/{quote('FinAgent:Local reviewer')}?secret={encoded}"
-            "&issuer=FinAgent&algorithm=SHA1&digits=6&period=30"
-        )
-        qr = qrcode.QRCode(border=2)
-        qr.add_data(uri)
-        qr.make(fit=True)
-        print("Scan this PRIVATE QR code with your authenticator app. Never share it.")
-        qr.print_ascii(invert=True)
+        print("Setup key: " + encoded)
     code = getpass.getpass("Authenticator code (hidden): ").strip()
     counter = totp.matching_counter(secret, code, datetime.now(UTC))
     if counter is None:
