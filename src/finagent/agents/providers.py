@@ -365,6 +365,7 @@ class _DocumentItem(TypedDict):
     document_type: str
     evidence_ref: str
     fields: NotRequired[list[_DocumentField]]
+    kyc_selection: NotRequired[str | None]
 
 
 class _DocumentFacts(TypedDict):
@@ -390,7 +391,10 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
             else:
                 provenance = "document"
 
-            claim_id = (f"doc-{document_type[:8]}-{item['field_key']}")[:64].replace(" ", "_")
+            evidence_id = document["evidence_ref"].removeprefix("ev:")
+            claim_id = (f"doc-{evidence_id}-{item['field_key']}")[:64].replace(" ", "_")
+            selection = document.get("kyc_selection")
+            selection_note = f"; {selection}" if selection else ""
 
             if item.get("value_state") == "PRESENT":
                 origin = "corrected by an analyst" if item.get("origin") == "CORRECTED" else "extracted"
@@ -399,7 +403,7 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
                 text = (
                     f"{document_type} {item['field_key']} "
                     + f"{origin} as {item['value']} "
-                    + f"({provenance}; {check})."
+                    + f"({provenance}; {check}{selection_note})."
                 )
                 claim_type = "FACT"
                 support_status = "SUPPORTED" if validation_status in ("VALID", "UNVERIFIED") else "PARTIAL"
