@@ -265,6 +265,9 @@ export async function uploadDocument(form: FormData): Promise<{ok: boolean; mess
   const types: Record<string, string> = {pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", csv: "text/csv"};
   const mediaType = extension ? types[extension] : undefined;
   if (!mediaType) return {ok: false, message: "Choose a PDF, DOCX or CSV file."};
+  if (str(form, "document_type") === "CHEQUE" && extension !== "pdf" && extension !== "docx") {
+    return {ok: false, message: "For cheque review, choose a text-readable PDF or DOCX file."};
+  }
   const q = new URLSearchParams({ case_id: caseId, document_type: str(form, "document_type"), filename: f.name });
   try {
     const res = await raw(`/api/v1/documents?${q}`, {
