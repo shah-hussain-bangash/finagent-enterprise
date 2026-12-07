@@ -84,6 +84,39 @@ def case(client: Any, token: Any) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ ingestion and processing
+def test_synthetic_cheque_upload_processing_and_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    rejected = upload(
+        client, token, analyst, case_id, fx.statement_csv(), doc_type="CHEQUE", ctype="text/csv"
+    )
+    assert rejected.status_code == 415
+    response = upload(
+        client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="cheque.pdf"
+    )
+    assert response.status_code == 201, response.text
+    document = response.json()
+    assert process(client, settings) == [(document["versions"][0]["version_id"], "PARSED")]
+    reviewed = client.get(f"/api/v1/documents/{document['document_id']}", headers=token(analyst))
+    assert reviewed.status_code == 200
+    body = reviewed.json()
+    assert body["status"] == "PARSED"
+    fields = {field["field_key"]: field for field in body["fields"]}
+    assert fields["cheque_number"]["value"] == "DEMO-1234"
+    assert fields["cheque_amount"]["currency"] == "AED"
+    assert fields["payee"]["value"] == "Synthetic Person"
+    assert all(field["page"] == 1 for field in fields.values())
+    with transaction(session_factory(settings.database_url.get_secret_value())) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "DOCUMENT_EXTRACTION",
+                EvidenceItem.source_ref == document["document_id"],
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+
+
 @pytest.mark.req("FR-013", "FR-014", "AER-017", "DIR-014", "FR-036")
 def test_upload_scan_parse_with_provenance(client, token, settings, db_url, case) -> None:  # type: ignore[no-untyped-def]
     case_id, analyst = case
