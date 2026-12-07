@@ -70,6 +70,26 @@ def test_synthetic_cheque_pdf_can_be_parsed_and_reviewed() -> None:
     assert fields["payee"].validation_status == "UNVERIFIED"
 
 
+def test_cheque_ocr_values_require_human_verification() -> None:
+    parsed = {
+        "status": "PARSED", "ocr_provider": "synthetic-test", "segments": [
+            {"page": 2, "text": "Cheque date: 2026-01-12\nCheque amount: AED 100.00\n"
+             "Cheque number: DEMO-1234\nCheque number: DEMO-4321"}
+        ],
+    }
+    fields = extract("CHEQUE", parsed)
+    present = [field for field in fields if field.value_state == "PRESENT"]
+    assert all(
+        field.page == 2 and "human verification required" in field.confidence_note for field in present
+    )
+    assert next(field for field in present if field.field_key == "cheque_amount").validation_status == (
+        "UNVERIFIED"
+    )
+    assert all(
+        field.validation_status == "CONFLICTING" for field in present if field.field_key == "cheque_number"
+    )
+
+
 @pytest.mark.req("FR-013", "DIR-014", "SPR-017")
 def test_declared_type_must_match_signature() -> None:
     assert formats.check("application/pdf", fx.passport_pdf()).ok

@@ -17,7 +17,7 @@ is an OPEN decision (AI-D02 / DATA-D04).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -284,4 +284,15 @@ def extract(document_type: str, parse: dict[str, Any]) -> list[ExtractedField]:
                     key, None, FIELD_TYPES.get(key, TEXT), "MISSING", "MISSING", "required field not found"
                 )
             )
+    if document_type == "CHEQUE" and parse.get("ocr_provider"):
+        fields = [
+            replace(
+                f,
+                validation_status="UNVERIFIED" if f.validation_status == "VALID" else f.validation_status,
+                confidence_note=f"OCR-derived; human verification required. {f.confidence_note}",
+            )
+            if f.value_state == "PRESENT"
+            else f
+            for f in fields
+        ]
     return fields
