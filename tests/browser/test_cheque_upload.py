@@ -3,7 +3,7 @@
 import pytest
 
 from tests import doc_fixtures
-from tests.browser.test_ui_journey import sign_in, stack  # noqa: F401
+from tests.browser.test_ui_journey import sign_in, stack, wait_text  # noqa: F401
 from tests.helpers import assigned_analyst, ingest
 
 pytestmark = [pytest.mark.browser, pytest.mark.integration]
@@ -35,5 +35,12 @@ def test_synthetic_cheque_upload(stack, client, token):  # type: ignore[no-untyp
             assert documents.status_code == 200
             matching = [doc for doc in documents.json()["items"] if doc["title"] == "synthetic-cheque.pdf"]
             assert len(matching) == 1 and matching[0]["document_type"] == "CHEQUE"
+            detail_url = f"{stack['web']}/documents/{matching[0]['document_id']}"
+            wait_text(page, detail_url, "DEMO-1234")
+            expect(page.get_by_role("heading", name="Extracted fields (CHEQUE)")).to_be_visible()
+            fields = page.get_by_role("region", name="Extracted document fields table")
+            expect(fields.get_by_text("Synthetic Person", exact=True)).to_be_visible()
+            expect(fields.get_by_text("page 1").first).to_be_visible()
+            expect(page.get_by_text("authenticity is not verified", exact=False)).to_be_visible()
         finally:
             browser.close()
