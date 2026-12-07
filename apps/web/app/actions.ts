@@ -313,6 +313,21 @@ export async function uploadDocumentVersion(form: FormData): Promise<{ok: boolea
   }
 }
 
+export async function correctDocumentType(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
+  const id = str(form, "document_id"), documentType = str(form, "document_type"), reason = str(form, "reason");
+  const version = Number(str(form, "record_version"));
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      || !Number.isSafeInteger(version) || version < 1 || !["PASSPORT", "PROOF_OF_ADDRESS", "BANK_STATEMENT", "SOURCE_OF_FUNDS", "CHEQUE", "OTHER"].includes(documentType)
+      || reason.length < 10 || reason.length > 300) return {ok: false, message: "Choose a document type and enter a reason of 10–300 characters."};
+  try {
+    await api(`/api/v1/documents/${id}/type-correction`, {json: {document_type: documentType, expected_record_version: version, reason}, timeoutMs: 30_000, preserveAuthError: true});
+    return {ok: true, message: "Document type corrected. The new version must be processed; the original is preserved."};
+  } catch (e) {
+    if (!(e instanceof ApiRequestError)) throw e;
+    return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR"};
+  }
+}
+
 export async function correctField(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
   const docId = str(form, "document_id"), fieldId = str(form, "field_id");
   const value = str(form, "value"), reason = str(form, "reason");

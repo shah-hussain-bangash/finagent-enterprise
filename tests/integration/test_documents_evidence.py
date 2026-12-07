@@ -87,6 +87,57 @@ def case(client: Any, token: Any) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ ingestion and processing
+def test_document_type_correction_preserves_original_and_checks_version(
+    client, token, settings, case
+) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    response = upload(
+        client, token, analyst, case_id, fx.cheque_pdf(), doc_type="PASSPORT", filename="synthetic.pdf"
+    )
+    assert response.status_code == 201
+    doc = response.json()
+    assert process(client, settings)[0][1] == "PARSED"
+    current = client.get(f"/api/v1/documents/{doc['document_id']}", headers=token(analyst)).json()
+    body = {
+        "document_type": "CHEQUE",
+        "expected_record_version": current["record_version"],
+        "reason": "Correct synthetic cheque classification",
+    }
+    cross_tenant = client.post(
+        f"/api/v1/documents/{doc['document_id']}/type-correction",
+        json=body,
+        headers=token(subject("b", "analyst1")),
+    )
+    assert cross_tenant.status_code == 404
+    forbidden = client.post(
+        f"/api/v1/documents/{doc['document_id']}/type-correction",
+        json=body,
+        headers=token(subject("a", "reviewer1")),
+    )
+    assert forbidden.status_code == 403
+    corrected = client.post(
+        f"/api/v1/documents/{doc['document_id']}/type-correction", json=body, headers=token(analyst)
+    )
+    assert corrected.status_code == 201, corrected.text
+    updated = corrected.json()
+    assert updated["document_type"] == "CHEQUE" and updated["current_version_no"] == 2
+    assert (
+        len(updated["versions"]) == 2 and updated["versions"][0]["sha256"] == updated["versions"][1]["sha256"]
+    )
+    assert (
+        client.post(
+            f"/api/v1/documents/{doc['document_id']}/type-correction", json=body, headers=token(analyst)
+        ).status_code
+        == 409
+    )
+    assert process(client, settings)[0][1] == "PARSED"
+    checked = client.get(f"/api/v1/documents/{doc['document_id']}", headers=token(analyst)).json()
+    assert any(f["field_key"] == "cheque_number" and f["value"] == "DEMO-1234" for f in checked["fields"])
+    assert "DOCUMENT_TYPE_CORRECTED" in audit_actions(
+        settings.database_url.get_secret_value(), case_id=case_id
+    )
+
+
 def test_document_only_processing_leaves_other_documents_pending(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
     case_id, analyst = case
     first = upload(client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="one.pdf")

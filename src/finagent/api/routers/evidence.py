@@ -26,7 +26,7 @@ from finagent.services.case_service.queries import load_scoped_case
 from finagent.services.case_service.transitions import Actor
 from finagent.services.document_service import corrections, downloads, ingest
 from finagent.services.document_service import queries as doc_queries
-from finagent.services.document_service.corrections import FieldCorrection
+from finagent.services.document_service.corrections import DocumentTypeCorrection, FieldCorrection
 from finagent.services.document_service.ingest import DocumentPorts, UploadMeta
 from finagent.services.evidence_service import conflicts as conflict_service
 from finagent.services.evidence_service import queries as evidence_queries
@@ -162,6 +162,14 @@ def correct_field(
 ) -> dict[str, Any]:
     with transaction(factory) as s:
         return corrections.correct_field(s, ctx, document_id, field_id, body)
+
+
+@evidence.post("/documents/{document_id}/type-correction", tags=["documents"], status_code=201)
+def correct_document_type(
+    document_id: str, body: DocumentTypeCorrection, request: Request, ctx: Principal, factory: Factory
+) -> dict[str, Any]:
+    with transaction(factory) as s:
+        return corrections.correct_document_type(s, ctx, document_id, body, _ports(request))
 
 
 @evidence.get("/documents/{document_id}/download-link", tags=["documents"])

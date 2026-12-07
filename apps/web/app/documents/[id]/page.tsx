@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { CorrectDocumentFieldForm } from "@/components/CorrectDocumentFieldForm";
+import { CorrectDocumentTypeForm } from "@/components/CorrectDocumentTypeForm";
 import { UploadDocumentVersionForm } from "@/components/UploadDocumentVersionForm";
 import { Empty, ErrorState, Flash, Json, When } from "@/components/ui";
 import { load } from "@/lib/api";
@@ -23,6 +24,7 @@ interface Version {
 interface Doc {
   document_id: string; case_id: string; document_type: string; title: string; source: string; status: string | null;
   current_version_no: number;
+  record_version: number;
   can_upload_version?: boolean; upload_version_requires_mfa?: boolean;
   can_correct_fields?: boolean; correct_fields_requires_mfa?: boolean;
   versions: Version[]; fields: FieldRow[]; field_history: FieldRow[];
@@ -83,6 +85,7 @@ export default async function DocumentReview({ params, searchParams }: {
       {d.source === "UPLOAD" && d.can_upload_version === false && <p className="muted">A new version is unavailable for your account or the current case state.</p>}
       {d.source === "UPLOAD" && d.can_upload_version === undefined && <p className="muted">New-version upload is unavailable until the connected service provides the required access information.</p>}
       {d.source === "CONNECTOR" && <p className="muted">This document comes from a connected source. New versions must be refreshed from that source.</p>}
+      {d.source === "UPLOAD" && d.can_upload_version && d.can_correct_fields && !d.upload_version_requires_mfa && !d.correct_fields_requires_mfa && current && ["PARSED", "OCR_UNAVAILABLE", "PARSE_FAILED"].includes(current.status) && !uncertainAction && <CorrectDocumentTypeForm documentId={id} recordVersion={d.record_version} />}
       <h2>Extracted fields ({d.document_type})</h2>
       <p className="muted">Values are extracted from the document; authenticity is not verified. Corrections add a new value and keep the original.</p>
       {d.can_correct_fields && d.correct_fields_requires_mfa && <p className="warn">Additional authentication is required to correct extracted fields. <Link href="/security">Open account security</Link></p>}
