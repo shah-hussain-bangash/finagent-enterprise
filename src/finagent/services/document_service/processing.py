@@ -179,13 +179,18 @@ def record_document_evidence(
 
 
 def claim(
-    factory: sessionmaker[Session], cfg: ProcessingConfig, limit: int = 5
+    factory: sessionmaker[Session],
+    cfg: ProcessingConfig,
+    limit: int = 5,
+    *,
+    document_id: uuid.UUID | None = None,
 ) -> list[tuple[uuid.UUID, int]]:
     now = datetime.now(UTC)
     with transaction(factory) as s:
         rows = s.scalars(
             select(DocumentVersion)
             .where(
+                DocumentVersion.document_id == document_id if document_id is not None else True,
                 or_(
                     DocumentVersion.status == "STORED",
                     and_(
@@ -198,7 +203,7 @@ def claim(
                         DocumentVersion.status == "PARSING",
                         DocumentVersion.updated_at < now - cfg.stale_after,  # abandoned by a crashed worker
                     ),
-                )
+                ),
             )
             .order_by(DocumentVersion.created_at)
             .limit(limit)
@@ -462,10 +467,15 @@ def _store_fields(
 
 
 def process_pending(
-    factory: sessionmaker[Session], store: BlobStore, cfg: ProcessingConfig, limit: int = 5
+    factory: sessionmaker[Session],
+    store: BlobStore,
+    cfg: ProcessingConfig,
+    limit: int = 5,
+    *,
+    document_id: uuid.UUID | None = None,
 ) -> list[tuple[str, str]]:
     out = []
-    for version_id, attempt in claim(factory, cfg, limit):
+    for version_id, attempt in claim(factory, cfg, limit, document_id=document_id):
         try:
             status = process_one(factory, store, cfg, version_id, attempt)
         except Exception as exc:  # leave it PARSING: the stale-claim rule retries it later

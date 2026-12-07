@@ -87,6 +87,22 @@ def case(client: Any, token: Any) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ ingestion and processing
+def test_document_only_processing_leaves_other_documents_pending(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    first = upload(client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="one.pdf")
+    second = upload(client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="two.pdf")
+    assert first.status_code == second.status_code == 201
+    target, other = first.json(), second.json()
+    factory = session_factory(settings.database_url.get_secret_value())
+    cfg = ProcessingConfig(sandbox_config(settings), settings.document_max_attempts)
+    results = process_pending(
+        factory, client.app.state.document_ports.store, cfg, document_id=uuid.UUID(target["document_id"])
+    )
+    assert results == [(target["versions"][0]["version_id"], "PARSED")]
+    other_result = client.get(f"/api/v1/documents/{other['document_id']}", headers=token(analyst))
+    assert other_result.status_code == 200 and other_result.json()["status"] == "STORED"
+
+
 def test_synthetic_scanned_cheque_ocr_to_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
     if not shutil.which("tesseract") or not shutil.which("pdftoppm"):
         pytest.skip("Local Tesseract and pdftoppm are required; OCR was not run")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,9 +23,11 @@ def test_local_document_worker_processes_only_documents(monkeypatch: pytest.Monk
     monkeypatch.setattr(worker, "sandbox_config", lambda *_: "sandbox")
     monkeypatch.setattr(worker, "build_ocr_provider", lambda *_: "ocr")
     monkeypatch.setattr(worker, "process_pending", processor)
-    assert worker.main(["--once"]) == 0
+    document_id = uuid.uuid4()
+    assert worker.main(["--once", "--document-id", str(document_id)]) == 0
     assert processor.call_count == 1
     assert processor.call_args.args[:2] == ("factory", "store")
+    assert processor.call_args.kwargs["document_id"] == document_id
 
 
 def test_document_worker_rejects_non_local_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,5 +35,5 @@ def test_document_worker_rejects_non_local_environment(monkeypatch: pytest.Monke
     processor = Mock()
     monkeypatch.setattr(worker, "process_pending", processor)
     with pytest.raises(SystemExit):
-        worker.main(["--once"])
+        worker.main(["--once", "--document-id", str(uuid.uuid4())])
     processor.assert_not_called()
