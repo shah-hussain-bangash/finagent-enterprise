@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import uuid
+from collections import Counter
 
 from finagent.core.config import LOCAL_ONLY_ENVIRONMENTS, get_settings
 from finagent.database.session import session_factory
@@ -33,7 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     results = process_pending(factory, store, config, document_id=args.document_id)
     failures = sum(status == "ERROR" for _, status in results)
-    print(json.dumps({"documents_attempted": len(results), "processing_errors": failures}))
+    counts = dict(Counter(status for _, status in results))
+    summary = {"documents_attempted": len(results), "processing_errors": failures, "statuses": counts}
+    print(json.dumps(summary))
     return 1 if failures else 0
 
 
