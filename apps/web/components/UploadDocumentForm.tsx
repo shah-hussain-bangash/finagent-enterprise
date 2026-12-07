@@ -48,7 +48,7 @@ export function UploadDocumentForm({caseId, requestKey, returnPath}: {caseId: st
         <option value="OTHER">Other</option>
       </select>
       {documentType === "CHEQUE" && <div className="muted" id="cheque-guidance">
-        <p>Use a synthetic, text-readable PDF or DOCX. Photos, scanned images and OCR are not supported. A person must verify extracted values.</p>
+        <p>Use a synthetic, text-readable PDF or DOCX. Cheque photos are not supported. Optional local OCR for scanned PDFs has not been validated for cheques. A person must verify extracted values.</p>
         <p>Use one labeled field per line: Cheque number, Cheque date, Cheque amount, Payee and Bank name. Use an unambiguous date such as 2026-01-12 and include a currency, for example AED 100.00.</p>
       </div>}
       <SubmitButton>Upload</SubmitButton>

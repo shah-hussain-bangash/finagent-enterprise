@@ -51,7 +51,7 @@ RETRYABLE = frozenset({parsers.TIMEOUT, parsers.CRASHED})
 QUARANTINE = {parsers.ENCRYPTED: "ENCRYPTED_FILE", parsers.ACTIVE_CONTENT: "ACTIVE_CONTENT"}
 _ACTIONS = {
     "PARSED": None,
-    "OCR_UNAVAILABLE": "No text layer and no OCR provider is configured: upload a text-based copy.",
+    "OCR_UNAVAILABLE": "No text could be read. OCR may have failed; upload a text-based copy.",
     "QUARANTINED": "Held in quarantine; a supervisor must review. Upload a clean copy as a new version.",
     "PARSE_FAILED": "The file could not be read. The original is preserved; upload a corrected version.",
 }
