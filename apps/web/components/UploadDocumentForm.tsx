@@ -8,6 +8,7 @@ import { documentUploadReturn } from "@/lib/document-upload-return";
 export function UploadDocumentForm({caseId, requestKey, returnPath}: {caseId: string; requestKey: string; returnPath?: string}) {
   const [error, setError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
+  const [documentType, setDocumentType] = useState("PASSPORT");
   const path = documentUploadReturn(caseId, returnPath);
   function withNotice(kind: "ok" | "error", message: string) {
     return documentUploadReturn(caseId, returnPath, {kind, message});
@@ -35,10 +36,10 @@ export function UploadDocumentForm({caseId, requestKey, returnPath}: {caseId: st
     {error?.startsWith("SESSION_EXPIRED:") && <p><a href={`/signin?expired=1&returnTo=${encodeURIComponent(path)}`} target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>, then return here to retry.</p>}
     {error?.startsWith("MFA_REQUIRED:") && <p><a href="/security" target="_blank" rel="noopener noreferrer">Open account security in a new tab</a>, then return here to retry.</p>}
     {!uncertain && <>
-      <label htmlFor="file">File (PDF, DOCX or CSV; up to 20 MiB; scanned before use)</label>
-      <input id="file" name="file" type="file" accept=".pdf,.docx,.csv" required />
+      <label htmlFor="file">File ({documentType === "CHEQUE" ? "PDF or DOCX" : "PDF, DOCX or CSV"}; up to 20 MiB; scanned before use)</label>
+      <input id="file" name="file" type="file" accept={documentType === "CHEQUE" ? ".pdf,.docx" : ".pdf,.docx,.csv"} required />
       <label htmlFor="document_type">Document type</label>
-      <select id="document_type" name="document_type">
+      <select id="document_type" name="document_type" value={documentType} onChange={(event) => setDocumentType(event.target.value)}>
         <option value="PASSPORT">Passport</option>
         <option value="PROOF_OF_ADDRESS">Proof of address</option>
         <option value="BANK_STATEMENT">Bank statement</option>

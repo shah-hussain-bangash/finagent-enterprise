@@ -171,12 +171,18 @@ def _check_case_open(status: str) -> None:
         raise AppError(ErrorCode.CASE_INVALID_STATE, "Completed or cancelled cases cannot be changed.")
 
 
-def _check_supported(declared: str) -> None:
-    if formats.normalize_media_type(declared) not in formats.SUPPORTED_MEDIA_TYPES:
+def _check_supported(declared: str, document_type: str) -> None:
+    media_type = formats.normalize_media_type(declared)
+    if media_type not in formats.SUPPORTED_MEDIA_TYPES:
         raise AppError(
             ErrorCode.UNSUPPORTED_MEDIA_TYPE,
             "Only PDF, DOCX and CSV documents are accepted.",
             {"supported": sorted(formats.SUPPORTED_MEDIA_TYPES)},
+        )
+    if document_type == "CHEQUE" and media_type not in {"application/pdf", formats.DOCX}:
+        raise AppError(
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            "Cheque review supports text-readable PDF or DOCX only; images and CSV are not supported.",
         )
 
 
@@ -202,7 +208,7 @@ def upload(
     if case is None:
         raise not_found()
     _check_case_open(case.status)
-    _check_supported(declared)
+    _check_supported(declared, meta.document_type)
     actor = Actor.of(ctx)
     doc = Document(
         tenant_id=ctx.tenant_id,
@@ -246,7 +252,7 @@ def upload_version(
         raise not_found()
     doc, case = found
     _check_case_open(case.status)
-    _check_supported(declared)
+    _check_supported(declared, doc.document_type)
     if doc.source != "UPLOAD":
         raise AppError(
             ErrorCode.SEMANTIC_VALIDATION_FAILED,

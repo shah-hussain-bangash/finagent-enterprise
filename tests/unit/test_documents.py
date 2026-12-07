@@ -13,15 +13,27 @@ from pathlib import Path
 import pytest
 
 from finagent.core.crypto import DecryptionError, Encryptor
+from finagent.core.errors import AppError
 from finagent.documents import formats, parsers
 from finagent.documents.extraction import extract, parse_money
 from finagent.documents.parsers import ParseLimits, parse
 from finagent.documents.sandbox import SandboxConfig, run_parser
 from finagent.documents.scanner import ClamdScanner, LocalTestSignatureScanner, ScanVerdict
 from finagent.documents.storage import LocalBlobStore, new_key
+from finagent.services.document_service.ingest import _check_supported
 from tests import doc_fixtures as fx
 
 LIMITS = ParseLimits()
+
+
+def test_cheque_upload_supports_readable_document_formats_only() -> None:
+    _check_supported("application/pdf", "CHEQUE")
+    _check_supported(formats.DOCX, "CHEQUE")
+    _check_supported("text/csv", "BANK_STATEMENT")
+    with pytest.raises(AppError):
+        _check_supported("text/csv", "CHEQUE")
+    with pytest.raises(AppError):
+        _check_supported("image/png", "CHEQUE")
 
 
 def test_synthetic_cheque_extraction_preserves_uncertainty_and_provenance() -> None:
