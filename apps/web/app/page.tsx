@@ -84,8 +84,8 @@ export default async function Home() {
       {canReadCases && <section className="overview-worklist" aria-labelledby="cheque-review-heading">
         <p className="portal-eyebrow">SYNTHETIC DOCUMENT REVIEW</p>
         <h2 id="cheque-review-heading">Cheque review</h2>
-        <p>Choose an accessible case, open Documents and select Cheque to upload a text-readable synthetic PDF or DOCX. Human review is required.</p>
-        <p>Cheque photos and automatic authenticity checks are not supported. Optional local OCR for scanned PDFs has not been validated for cheques. Upload availability depends on your access and the case status.</p>
+        <p>Choose an accessible case, open Documents and select Cheque to upload a synthetic PDF or DOCX. Human review is required.</p>
+        <p>Image-only PDFs need optional local OCR, disabled by default. Cheque photos and automatic authenticity checks are not supported. Upload availability depends on your access and the case status.</p>
         <Link href="/cases">Choose a case for cheque review →</Link>
       </section>}
       {error ? <ErrorState error={error} what="Overview" /> : null}

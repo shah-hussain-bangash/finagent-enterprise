@@ -44,13 +44,14 @@ export function UploadDocumentForm({caseId, requestKey, returnPath}: {caseId: st
         <option value="PROOF_OF_ADDRESS">Proof of address</option>
         <option value="BANK_STATEMENT">Bank statement</option>
         <option value="SOURCE_OF_FUNDS">Source of funds</option>
-        <option value="CHEQUE">Cheque (synthetic text document)</option>
+        <option value="CHEQUE">Cheque (synthetic PDF or DOCX)</option>
         <option value="OTHER">Other</option>
       </select>
       {documentType === "CHEQUE" && <div className="muted" id="cheque-guidance">
-        <p>Use a synthetic, text-readable PDF or DOCX. Cheque photos are not supported. Optional local OCR for scanned PDFs has not been validated for cheques. A person must verify extracted values.</p>
+        <p>Use a synthetic PDF or DOCX. Image-only PDFs require optional local OCR, which is disabled by default. Cheque photos are not supported. A person must verify extracted values.</p>
         <p>Use one labeled field per line: Cheque number, Cheque date, Cheque amount, Payee and Bank name. Use an unambiguous date such as 2026-01-12 and include a currency, for example AED 100.00.</p>
         <p><a href="/synthetic-cheque-sample.pdf" download>Download a synthetic cheque sample (PDF)</a>, then choose it above. The sample contains fictional information only.</p>
+        <p><a href="/synthetic-scanned-cheque.pdf" download>Download the synthetic scanned cheque sample (PDF)</a>. Local OCR must be configured before this image-only sample can be read.</p>
       </div>}
       <SubmitButton>Upload</SubmitButton>
     </>}
