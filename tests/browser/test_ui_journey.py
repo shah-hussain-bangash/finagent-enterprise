@@ -56,7 +56,8 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
 
     from finagent.api.main import create_app
 
-    settings = make_settings(bank_base_url=bank.url)
+    ocr_backend = "tesseract" if getattr(request, "param", None) == "cheque_ocr" else "none"
+    settings = make_settings(bank_base_url=bank.url, ocr_backend=ocr_backend)
     api_port, web_port = free_port(), free_port()
     server = uvicorn.Server(
         uvicorn.Config(create_app(settings), host="127.0.0.1", port=api_port, log_level="warning")
@@ -129,7 +130,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
         stdout=web_log,
         stderr=web_log,
     )
-    worker = make_worker(bank_base_url=bank.url)
+    worker = make_worker(bank_base_url=bank.url, ocr_backend=ocr_backend)
     stop = threading.Event()
 
     def loop() -> None:
