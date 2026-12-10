@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { CorrectDocumentFieldForm } from "@/components/CorrectDocumentFieldForm";
 import { CorrectDocumentTypeForm } from "@/components/CorrectDocumentTypeForm";
 import { UploadDocumentVersionForm } from "@/components/UploadDocumentVersionForm";
+import { QuarantineReviewForm } from "@/components/QuarantineReviewForm";
 import { Empty, ErrorState, Flash, Json, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
@@ -19,7 +20,7 @@ interface Version {
   declared_media_type: string; size_bytes: number; sha256: string; scan_result: string | null; scan_engine: string | null;
   attempts: number; created_at: string; downloadable: boolean;
   extraction: { parser: string; status: string; page_count: number | null; row_count: number | null; warnings: string[]; segments: unknown[] } | null;
-  quarantine: { reason_code: string; detail: string; owner_role: string; status: string } | null;
+  quarantine: { reason_code: string; detail: string; owner_role: string; status: string; resolution_note: string | null; resolved_by: string | null; resolved_at: string | null } | null;
 }
 interface Doc {
   document_id: string; case_id: string; document_type: string; title: string; source: string; status: string | null;
@@ -27,6 +28,7 @@ interface Doc {
   record_version: number;
   can_upload_version?: boolean; upload_version_requires_mfa?: boolean;
   can_correct_fields?: boolean; correct_fields_requires_mfa?: boolean;
+  can_review_quarantine?: boolean; quarantine_review_requires_mfa?: boolean;
   versions: Version[]; fields: FieldRow[]; field_history: FieldRow[];
 }
 
@@ -76,6 +78,10 @@ export default async function DocumentReview({ params, searchParams }: {
         <p role="alert" className="flash flash-error">Quarantined ({current.quarantine.reason_code}): {current.quarantine.detail}
           {" "}Owner: {current.quarantine.owner_role}. The original file is not available for download while quarantined.</p>
       ) : null}
+      {current?.quarantine?.status === "CLOSED" && <p role="status">Supervisor review recorded: {current.quarantine.resolution_note}. The file remains quarantined.</p>}
+      {current?.quarantine?.status === "OPEN" && d.can_review_quarantine && !uncertainAction && (d.quarantine_review_requires_mfa
+        ? <p className="warn">Verify your authenticator before reviewing. <Link href="/security">Open account security</Link></p>
+        : <QuarantineReviewForm documentId={id} versionId={current.version_id} />)}
       {current?.next_action && !current.quarantine ? <p className="warn">{current.next_action}</p> : null}
       {current?.downloadable ? <p><a href={`/documents/${id}/download`}>Download original (short-lived, re-authorized link)</a></p> : null}
       {current && !current.downloadable && !current.quarantine ? <p className="muted">The original file is not currently available for download. Check the processing status and any next action.</p> : null}

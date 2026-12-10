@@ -313,6 +313,20 @@ export async function uploadDocumentVersion(form: FormData): Promise<{ok: boolea
   }
 }
 
+export async function reviewQuarantine(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
+  const id = str(form, "document_id"), versionId = str(form, "version_id"), reason = str(form, "reason");
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuid.test(id) || !uuid.test(versionId) || reason.length < 10 || reason.length > 500)
+    return {ok: false, message: "Enter a review note of 10–500 characters."};
+  try {
+    await api(`/api/v1/documents/${id}/quarantine-review`, {json: {version_id: versionId, reason}, preserveAuthError: true});
+    return {ok: true, message: "Review recorded. The original file remains quarantined."};
+  } catch (e) {
+    if (!(e instanceof ApiRequestError)) throw e;
+    return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR"};
+  }
+}
+
 export async function correctDocumentType(form: FormData): Promise<{ok: boolean; message: string; uncertain?: boolean}> {
   const id = str(form, "document_id"), documentType = str(form, "document_type"), reason = str(form, "reason");
   const version = Number(str(form, "record_version"));

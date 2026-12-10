@@ -19,7 +19,7 @@ from finagent.database.models import (
     QuarantineRecord,
 )
 from finagent.domain.states import CASE_TERMINAL, CaseStatus
-from finagent.security.authorization.policy import Permission, PrincipalContext, require
+from finagent.security.authorization.policy import Permission, PrincipalContext, Role, require
 from finagent.services.audit_service import writer as audit
 from finagent.services.case_service.queries import load_scoped_case, scope_filter
 from finagent.services.document_service.processing import field_view, hydrate_field_payloads, next_action
@@ -103,6 +103,9 @@ def _version_view(session: Session, v: DocumentVersion) -> dict[str, Any]:
             "detail": quarantine.detail,
             "owner_role": quarantine.owner_role,
             "status": quarantine.status,
+            "resolution_note": quarantine.resolution_note,
+            "resolved_by": str(quarantine.resolved_by) if quarantine.resolved_by else None,
+            "resolved_at": quarantine.resolved_at.isoformat() if quarantine.resolved_at else None,
         },
     }
 
@@ -163,6 +166,8 @@ def get_document(session: Session, ctx: PrincipalContext, raw_document_id: str) 
         raise not_found()
     doc, case = found
     result = document_view(session, doc)
+    result["can_review_quarantine"] = Role.AML_SUPERVISOR in ctx.direct_roles
+    result["quarantine_review_requires_mfa"] = not ctx.mfa_satisfied
     can_upload = (
         Permission.DOCUMENT_UPLOAD in ctx.permissions
         and doc.source == "UPLOAD"

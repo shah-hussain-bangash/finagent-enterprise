@@ -50,6 +50,7 @@ class Permission(StrEnum):
     POLICY_PUBLISH = "policy:publish"
     DOCUMENT_UPLOAD = "document:upload"
     DOCUMENT_DOWNLOAD = "document:download"
+    QUARANTINE_REVIEW = "quarantine:review"
     EXPORT_CREATE = "export:create"
     AUDIT_READ = "audit:read"
     TENANT_ADMIN = "tenant:admin"
@@ -88,6 +89,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.AML_SUPERVISOR: frozenset(
         {
             Permission.CASE_READ,
+            Permission.QUARANTINE_REVIEW,
             Permission.CASE_ASSIGN,
             Permission.WORKFLOW_CANCEL,
             Permission.KNOWLEDGE_SEARCH,
@@ -114,6 +116,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
 DEFAULT_STEP_UP = frozenset(
     {
         Permission.APPROVAL_DECIDE,
+        Permission.QUARANTINE_REVIEW,
         Permission.CASE_ASSIGN,
         Permission.TENANT_ADMIN,
         Permission.POLICY_PUBLISH,

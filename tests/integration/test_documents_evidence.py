@@ -988,6 +988,27 @@ def test_suspicious_files_are_quarantined_never_parsed_or_downloadable(
     assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_QUARANTINED") == 3
 
 
+def test_supervisor_quarantine_review_keeps_file_restricted(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    doc = upload(client, token, analyst, case_id, fx.eicar_csv(), ctype="text/csv", doc_type="OTHER").json()
+    doc_id = doc["document_id"]
+    body = {"version_id": doc["versions"][0]["version_id"], "reason": "Reviewed test quarantine record"}
+    url = f"/api/v1/documents/{doc_id}/quarantine-review"
+    assert client.post(url, json=body, headers=token(analyst, mfa=True)).status_code == 403
+    assert client.post(url, json=body, headers=token(SUP, mfa=False)).status_code in (401, 403)
+    cross_tenant = client.post(url, json=body, headers=token(subject("b", "supervisor1"), mfa=True))
+    assert cross_tenant.status_code == 404
+    response = client.post(url, json=body, headers=token(SUP, mfa=True))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"review_status": "CLOSED", "file_status": "QUARANTINED"}
+    assert client.post(url, json=body, headers=token(SUP, mfa=True)).status_code == 409
+    got = client.get(f"/api/v1/documents/{doc_id}", headers=token(analyst)).json()
+    assert got["versions"][0]["quarantine"]["resolution_note"] == body["reason"]
+    assert got["versions"][0]["downloadable"] is False
+    assert client.get(f"/api/v1/documents/{doc_id}/download-link", headers=token(analyst)).status_code == 409
+    assert "QUARANTINE_REVIEWED" in audit_actions(db_url, case_id=case_id)
+
+
 @pytest.mark.req("FR-013", "AER-017", "DIR-014")
 @pytest.mark.release_blocker
 def test_encrypted_and_active_pdfs_are_quarantined_by_the_parser(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]

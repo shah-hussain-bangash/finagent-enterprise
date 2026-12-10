@@ -24,7 +24,7 @@ from finagent.security.authorization.policy import Permission, require
 from finagent.services.audit_service import writer as audit
 from finagent.services.case_service.queries import load_scoped_case
 from finagent.services.case_service.transitions import Actor
-from finagent.services.document_service import corrections, downloads, ingest
+from finagent.services.document_service import corrections, downloads, ingest, quarantine
 from finagent.services.document_service import queries as doc_queries
 from finagent.services.document_service.corrections import DocumentTypeCorrection, FieldCorrection
 from finagent.services.document_service.ingest import DocumentPorts, UploadMeta
@@ -130,6 +130,14 @@ async def upload_document_version(
 def get_document(document_id: str, ctx: Principal, factory: Factory) -> dict[str, Any]:
     with transaction(factory) as s:
         return doc_queries.get_document(s, ctx, document_id)
+
+
+@evidence.post("/documents/{document_id}/quarantine-review", tags=["documents"])
+def review_quarantine(
+    document_id: str, body: quarantine.QuarantineReview, ctx: Principal, factory: Factory
+) -> dict[str, Any]:
+    with transaction(factory) as session:
+        return quarantine.review(session, ctx, document_id, body)
 
 
 class DocumentSegmentsPage(BaseModel):
