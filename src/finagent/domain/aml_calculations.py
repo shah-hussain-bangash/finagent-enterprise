@@ -11,12 +11,12 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import ROUND_HALF_EVEN, Decimal, Inexact, localcontext
 from typing import Any
 
-from finagent.domain.money import Direction, Money, Txn, TxStatus, posted_credit_totals
+from finagent.domain.money import Direction, Money, Txn, TxStatus, exact_add, posted_credit_totals
 
-RULE_VERSION = "aml-calcs-0.2-SYNTHETIC"
+RULE_VERSION = "aml-calcs-0.3-SYNTHETIC"
 CENT = Decimal("0.01")
 
 
@@ -110,7 +110,7 @@ def compute(
     largest: dict[str, Decimal] = {}
     for tx in txns:
         if tx.direction is Direction.DEBIT and tx.status is TxStatus.POSTED:
-            debits[tx.amount.currency] += tx.amount.amount
+            debits[tx.amount.currency] = exact_add(debits[tx.amount.currency], tx.amount.amount)
             largest[tx.amount.currency] = max(largest.get(tx.amount.currency, Decimal(0)), tx.amount.amount)
     for ccy, total in sorted(debits.items()):
         out.add(f"posted_debit_total_{ccy}", f"Posted debits ({ccy})", fmt(total), ccy, "posted-debit-total")
@@ -127,7 +127,12 @@ def compute(
     out.add(
         "excluded_reversed_count", "Reversed transactions excluded", str(reversed_), None, "status-exclusion"
     )
-    low = threshold.amount * (1 - threshold.band_pct / 100)
+    try:
+        with localcontext() as context:
+            context.traps[Inexact] = True
+            low = threshold.amount * (1 - threshold.band_pct / 100)
+    except Inexact as exc:
+        raise ValueError("threshold band exceeds the supported decimal precision") from exc
     band = [
         t
         for t in items
@@ -141,7 +146,9 @@ def compute(
     out.add(
         "cash_below_threshold_count", "Cash deposits just below the threshold", str(len(band)), None, rule
     )
-    band_total = sum((Decimal(str(t["amount"])) for t in band), Decimal(0))
+    band_total = Decimal(0)
+    for transaction in band:
+        band_total = exact_add(band_total, Decimal(str(transaction["amount"])))
     out.add(
         f"cash_below_threshold_total_{threshold.currency}",
         f"Total of those deposits ({threshold.currency})",

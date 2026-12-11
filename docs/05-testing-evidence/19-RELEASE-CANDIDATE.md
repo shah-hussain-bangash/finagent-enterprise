@@ -44,13 +44,16 @@ is inferred. Negative amounts are included as supplied; when present, the calcul
 discloses that their source sign and direction conventions require review. These
 deterministic disclosures are retained as report limitations. A source-specific refund
 and signed-amount policy still requires an accountable decision.
-Calculation rule `aml-calcs-0.2-SYNTHETIC` retains meaningful fractional digits
+Calculation rule `aml-calcs-0.3-SYNTHETIC` retains meaningful fractional digits
 in monetary outputs rather than rounding every currency to two places. Values
 requiring more than 18 fractional places fail instead of being silently formatted;
-this technical bound is not a currency minor-unit policy. The turnover ratio is
-still rounded to two decimal places using half-even rounding. Decimal context
-limits, source currency rules and target-institution policies require further
-validation for production use.
+this technical bound is not a currency minor-unit policy. Monetary addition and
+threshold-band calculations fail when the active Decimal precision would discard
+significant digits, rather than silently reporting a rounded result. This is a
+fail-closed technical bound, not validation for every possible amount. The turnover
+ratio is still rounded to two decimal places using half-even rounding; its division
+and rounding behavior, Decimal context limits, source currency rules and target-
+institution policies require further validation for production use.
 
 Transaction pagination marks a window incomplete when the source omits or returns
 an invalid transaction list or reported total, or changes its reported total or

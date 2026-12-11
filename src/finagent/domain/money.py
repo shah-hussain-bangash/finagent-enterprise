@@ -9,10 +9,20 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, Inexact, InvalidOperation, localcontext
 from enum import StrEnum
 
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+def exact_add(left: Decimal, right: Decimal) -> Decimal:
+    """Fail rather than silently round a monetary sum under the active Decimal precision."""
+    try:
+        with localcontext() as context:
+            context.traps[Inexact] = True
+            return left + right
+    except Inexact as exc:
+        raise ValueError("monetary sum exceeds the supported decimal precision") from exc
 
 
 class Money:
@@ -34,7 +44,7 @@ class Money:
     def __add__(self, other: Money) -> Money:
         if other.currency != self.currency:
             raise ValueError("cannot add different currencies without an explicit conversion rule")
-        return Money(self.amount + other.amount, self.currency)
+        return Money(exact_add(self.amount, other.amount), self.currency)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Money) and (self.amount, self.currency) == (other.amount, other.currency)
@@ -81,7 +91,7 @@ class CalculationResult:
 
 
 POSTED_CREDIT_RULE_ID = "posted-credit-total"
-POSTED_CREDIT_RULE_VERSION = "0.1-SYNTHETIC"  # test rule, NOT an approved AML rule (DIR-013)
+POSTED_CREDIT_RULE_VERSION = "0.2-SYNTHETIC"  # test rule, NOT an approved AML rule (DIR-013)
 
 
 def posted_credit_totals(transactions: list[Txn]) -> CalculationResult:
@@ -95,7 +105,7 @@ def posted_credit_totals(transactions: list[Txn]) -> CalculationResult:
         if tx.status is not TxStatus.POSTED:
             result.exclusions.append(Exclusion(tx.source_transaction_id, f"status_{tx.status.lower()}"))
             continue
-        sums[tx.amount.currency] += tx.amount.amount
+        sums[tx.amount.currency] = exact_add(sums[tx.amount.currency], tx.amount.amount)
         result.counts[tx.amount.currency] = result.counts.get(tx.amount.currency, 0) + 1
     result.totals = {ccy: Money(total, ccy) for ccy, total in sorted(sums.items())}
     return result

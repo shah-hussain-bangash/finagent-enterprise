@@ -1,12 +1,13 @@
 """Regression coverage for exact, currency-separated investigation calculations."""
 
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
 from finagent.agents.providers import _aml
 from finagent.domain.aml_calculations import RULE_VERSION, Threshold, compute, fmt
+from finagent.domain.money import Money
 
 
 def test_three_decimal_currency_totals_are_not_rounded_to_cents() -> None:
@@ -39,7 +40,7 @@ def test_three_decimal_currency_totals_are_not_rounded_to_cents() -> None:
     )
     assert result.values["posted_credit_total_KWD"].value == "1.003"
     assert result.values["posted_credit_total_KWD"].rule_id == "posted-credit-total"
-    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.2-SYNTHETIC"
+    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.3-SYNTHETIC"
     draft = _aml({"facts": {"calculations": result.as_dict()}, "evidence": {}})
     finding = next(item for item in draft["findings"] if item["claim_id"] == "aml-posted_credit_total_KWD")
     assert finding["value"] == "1.003"
@@ -49,6 +50,52 @@ def test_three_decimal_currency_totals_are_not_rounded_to_cents() -> None:
 def test_amount_format_rejects_excessive_fractional_precision() -> None:
     with pytest.raises(ValueError, match="no more than 18 fractional digits"):
         fmt(Decimal("0.0000000000000000001"))
+
+
+def test_money_addition_rejects_inexact_result() -> None:
+    with localcontext() as context:
+        context.prec = 28
+        with pytest.raises(ValueError, match="monetary sum exceeds"):
+            _ = Money("10000000000000000000000000", "KWD") + Money("0.001", "KWD")
+
+
+@pytest.mark.parametrize("direction", ["CREDIT", "DEBIT"])
+def test_monetary_totals_fail_instead_of_silently_rounding(direction: str) -> None:
+    items = [
+        {
+            "source_transaction_id": identifier,
+            "amount": amount,
+            "currency": "KWD",
+            "direction": direction,
+            "status": "POSTED",
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        }
+        for identifier, amount in (("large", "10000000000000000000000000"), ("small", "0.001"))
+    ]
+    with localcontext() as context:
+        context.prec = 28
+        with pytest.raises(ValueError, match="monetary sum exceeds"):
+            compute(
+                items,
+                threshold=Threshold(Decimal("10"), "KWD", Decimal("10")),
+                window_start=datetime(2026, 9, 15, tzinfo=UTC),
+                window_end=datetime(2026, 9, 16, tzinfo=UTC),
+                expected_turnover=None,
+            )
+
+
+def test_threshold_band_fails_instead_of_silently_rounding() -> None:
+    with localcontext() as context:
+        context.prec = 28
+        with pytest.raises(ValueError, match="threshold band exceeds"):
+            compute(
+                [],
+                threshold=Threshold(Decimal("99999999999999999999999999.99"), "AED", Decimal("33")),
+                window_start=datetime(2026, 9, 15, tzinfo=UTC),
+                window_end=datetime(2026, 9, 16, tzinfo=UTC),
+                expected_turnover=None,
+            )
 
 
 def test_posted_totals_reconcile_with_currency_status_and_band_boundaries() -> None:
