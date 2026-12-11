@@ -321,9 +321,16 @@
 - id: transaction-dedup
   control: re-sent transactions are de-duplicated
   file: src/finagent/integrations/sources.py
-  find: "                seen.setdefault(tx.source_transaction_id, tx)  # dedupe re-sent items, keep first"
-  replace: "                seen[f\"{tx.source_transaction_id}:{fetched}\"] = tx"
+  find: "                    seen.setdefault(tx.source_transaction_id, tx)  # dedupe identical re-sent items"
+  replace: "                    seen[f\"{tx.source_transaction_id}:{fetched}\"] = tx"
   tests: [tests/contract/test_connectors.py::test_duplicate_items_are_removed_and_counted]
+
+- id: conflicting-transaction-dedup
+  control: conflicting records with the same transaction ID make the window incomplete
+  file: src/finagent/integrations/sources.py
+  find: "                if previous is not None and previous != tx:"
+  replace: "                if False:"
+  tests: [tests/unit/test_transaction_duplicate_completeness.py::test_conflicting_duplicate_is_incomplete_but_identical_replay_is_complete]
 
 - id: retry-only-transient
   control: permanent connector errors are never retried
