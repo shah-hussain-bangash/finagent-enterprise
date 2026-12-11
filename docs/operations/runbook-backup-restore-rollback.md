@@ -37,8 +37,15 @@ audit chains valid. A one-event synthetic audit record was present after restore
 restored synthetic report content, stored marker hashes and snapshot reference matched; those
 marker hashes were not recomputed content digests. A second restore to the same target failed as
 expected, and the restored report remained present. This used one disposable local dataset and
-an existing local application role. Blob recovery, other migration rollbacks, larger workloads,
-and recovery in the target environment remain unverified.
+an existing local application role.
+
+A further isolated synthetic rehearsal backed up a database containing one document version,
+copied its local AES-GCM encrypted object separately, and restored both to new locations. The
+restored database's storage key and SHA-256 matched the decrypted synthetic document; an incorrect
+key failed authentication. The test key existed only in the rehearsal process: this does not
+verify key backup, rotation, or recovery. The database helper does not copy blobs, and the local
+file copy does not establish a consistent backup under concurrent writes. Other migration
+rollbacks, larger workloads, and recovery in the target environment remain unverified.
 
 `python scripts/backup_restore.py restore var/backups/<file>.dump --target finagent_restore_check`
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the
