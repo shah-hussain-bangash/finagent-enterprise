@@ -206,7 +206,13 @@ For the current integration candidate, see the [release evidence record](docs/05
 
 Use a dedicated synthetic environment. Prerequisites and ports should be checked for the machine: Python 3.12, Node.js 22 and Docker Desktop are documented for the local Windows setup. Test fixtures can reset their configured test database; check its target before execution.
 
-The Compose file names its project `finagent`. The commands below can therefore reuse or change existing containers and volumes in that project. Do not run them against an existing FinAgent installation; use a separate, isolated environment and verify the Compose project, ports and database target first. A full clean-checkout rehearsal remains pending.
+The default Compose project is `finagent`, so the commands below can reuse existing containers and volumes. For a separate synthetic installation, choose a unique project name and unused ports, then pass them to setup, for example:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -ComposeProject finagent-rehearsal -PgPort 55442 -RedisPort 56389 -ApiPort 8011 -WebPort 3011 -MockBankPort 8110
+```
+
+Verify that the project name and all five ports are unused before running it. The project and ports are saved in the new checkout's `.env`; use that same checkout for startup. An existing `.env` is preserved and must already name the requested project. A full clean-checkout rehearsal remains pending.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
