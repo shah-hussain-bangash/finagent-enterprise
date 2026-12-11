@@ -66,8 +66,9 @@ body:has(.fa-workspace) > main {
     box-shadow 0.15s;
 }
 .fa-workspace :focus-visible {
-  outline: 3px solid #ffbf47;
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
+  box-shadow: 0 0 0 8px #fff;
 }
 .fa-workspace a {
   color: var(--ws-blue);
@@ -1425,7 +1426,7 @@ button.ws-metric:hover {
 }
 .fa-workspace button[aria-pressed="false"] { color: #0b4f8a; }
 .fa-workspace button[aria-pressed="true"]:focus-visible,
-.fa-workspace button[aria-pressed="false"]:focus-visible { outline: 3px solid #ffbf47; outline-offset: 3px; }
+.fa-workspace button[aria-pressed="false"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .fa-workspace table th, .fa-workspace table td { font-size: 14px; line-height: 1.5; }
 .fa-workspace .ws-card-heading p, .fa-workspace .ws-fineprint, .fa-workspace .ws-body-copy,
 .fa-workspace .ws-callout, .fa-workspace .ws-section-note { font-size: 14px; line-height: 1.55; }

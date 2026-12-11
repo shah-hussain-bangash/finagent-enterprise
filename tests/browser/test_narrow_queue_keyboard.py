@@ -1,10 +1,23 @@
 """Keyboard access to analyst and reviewer filters at a narrow viewport."""
 
+import re
+
 import pytest
 
 from tests.browser.test_ui_journey import sign_in, stack  # noqa: F401
 
 pytestmark = [pytest.mark.browser, pytest.mark.integration]
+
+
+def contrast_ratio(first: str, second: str) -> float:
+    def luminance(color: str) -> float:
+        channels = [int(value) / 255 for value in re.findall(r"\d+", color)[:3]]
+        assert len(channels) == 3
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    light, dark = sorted((luminance(first), luminance(second)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
 
 
 @pytest.mark.parametrize(
@@ -35,6 +48,11 @@ def test_narrow_queue_filter_reached_by_keyboard(stack, identity, path, label): 
                 "el => { const s = getComputedStyle(el); return [s.outlineStyle, s.outlineWidth]; }"
             )
             assert appearance[0] != "none" and appearance[1] != "0px"
+            colors = target.evaluate(
+                "el => [getComputedStyle(el).outlineColor, "
+                "getComputedStyle(el.closest('form')).backgroundColor]"
+            )
+            assert contrast_ratio(*colors) >= 3.0, f"Focus outline contrast is too low: {colors}"
             rect = target.bounding_box()
             assert rect is not None and rect["x"] >= 0 and rect["x"] + rect["width"] <= 320
         finally:

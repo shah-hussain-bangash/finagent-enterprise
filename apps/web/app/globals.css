@@ -13,7 +13,7 @@
   --err-ink: #8a1c1c;
   --warn-bg: #fff4d6;
   --warn-ink: #6b4500;
-  --focus: #ffbf47;
+  --focus: #704300;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 16px;
   line-height: 1.5;
@@ -23,7 +23,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--brand); }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 7px #fff; }
 .skip-link { position: absolute; left: -9999px; }
 .skip-link:focus { left: 8px; top: 8px; background: var(--panel); padding: 8px; z-index: 10; }
 header.top { background: var(--brand); color: var(--brand-ink); padding: 8px 16px; display: flex; gap: 16px;
