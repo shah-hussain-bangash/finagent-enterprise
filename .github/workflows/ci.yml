@@ -162,7 +162,9 @@ jobs:
         if: always()
         with:
           name: browser-test-evidence
-          path: reports/junit-browser.xml
+          path: |
+            reports/junit-browser.xml
+            reports/browser-alert-inbox-failure.zip
           if-no-files-found: warn
 
   web:
