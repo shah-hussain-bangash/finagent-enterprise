@@ -273,8 +273,9 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
     case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.context.tracing.start(screenshots=True, snapshots=True)
         try:
-            page = browser.new_page()
             page.goto(f"{stack['web']}{case_path}")
             expect(page).to_have_url(re.compile(r"/signin\?"))
             page.get_by_label("Synthetic identity").select_option(analyst)
@@ -317,6 +318,13 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
             expect(page).to_have_url(f"{stack['web']}{inbox}")
             expect(page.get_by_label("Case status", exact=True)).to_have_value("ASSIGNED")
             expect(page.get_by_role("link", name=case_id[:8])).to_be_visible()
+        except Exception:
+            trace = Path("reports/browser-alert-inbox-failure.zip")
+            trace.parent.mkdir(parents=True, exist_ok=True)
+            page.context.tracing.stop(path=trace)
+            raise
+        else:
+            page.context.tracing.stop()
         finally:
             browser.close()
 
