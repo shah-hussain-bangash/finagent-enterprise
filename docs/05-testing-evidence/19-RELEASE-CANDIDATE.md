@@ -48,6 +48,12 @@ still rounded to two decimal places using half-even rounding. Decimal context
 limits, source currency rules and target-institution policies require further
 validation for production use.
 
+Transaction pagination marks a window incomplete when the source omits a reported
+total or changes its reported total or schema version between pages. This detects those inconsistencies,
+but a stable count and schema do not prove the source held a consistent snapshot;
+the current connector does not require a stable snapshot token. Live source
+contracts and snapshot semantics remain to be verified.
+
 Remaining acceptance includes clean-checkout reproduction, broader financial correctness and recovery checks, independent English/Arabic AI evaluation, accessibility, performance, and live-provider or source-system validation. Synthetic thresholds are local research defaults, not approved bank policy. Historical test results and screenshots apply only to their stated revisions and environments; they do not establish production readiness.
 
 The [identity evidence draft](20-IDENTITY-EVIDENCE-DRAFT.md) distinguishes local checks from

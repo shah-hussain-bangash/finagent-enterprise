@@ -209,6 +209,9 @@ class TransactionConnector(_Base):
         conflicting_duplicate = False
         cursor: str | None = None
         reported, as_ofs, schema, cursor_done = 0, [], "1.0", False
+        reported_totals: set[int] = set()
+        schema_versions: set[str] = set()
+        missing_reported_total = False
         last_body: dict[str, Any] = {}
         while pages < self._max_pages:
             query: dict[str, Any] = {
@@ -227,7 +230,12 @@ class TransactionConnector(_Base):
             last_body, pages = body, pages + 1
             schema = str(body["schema_version"])
             as_ofs.append(datetime.fromisoformat(str(body["as_of"])))
-            reported = int(body.get("total_count", 0))
+            if "total_count" not in body:
+                missing_reported_total = True
+            else:
+                reported = int(body["total_count"])
+                reported_totals.add(reported)
+            schema_versions.add(schema)
             for raw in body.get("items", []):
                 tx = self._parse(Transaction, raw)
                 fetched += 1
@@ -244,6 +252,12 @@ class TransactionConnector(_Base):
         reasons: list[str] = []
         if conflicting_duplicate:
             reasons.append("conflicting_duplicate_transaction_id")
+        if len(reported_totals) > 1:
+            reasons.append("reported_total_changed_between_pages")
+        if missing_reported_total:
+            reasons.append("reported_total_missing")
+        if len(schema_versions) > 1:
+            reasons.append("schema_version_changed_between_pages")
         if not cursor_done:
             reasons.append("page_limit_reached_before_cursor_end")
         if len(items) != reported:

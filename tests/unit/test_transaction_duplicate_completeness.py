@@ -66,3 +66,73 @@ def test_requested_window_includes_start_and_excludes_end() -> None:
         result = TransactionConnector(client, timedelta(days=1)).fetch_window("customer", start, end)
         assert result.completeness.status == status
         assert ("item_outside_requested_window" in result.completeness.reasons) == (status == "INCOMPLETE")
+
+
+def test_pagination_metadata_changes_make_window_incomplete() -> None:
+    start = datetime(2026, 9, 15, tzinfo=UTC)
+    item = {
+        "account_ref": "account-1",
+        "booking_time": "2026-09-15T12:00:00+00:00",
+        "value_date": "2026-09-15",
+        "amount": "100.00",
+        "currency": "AED",
+        "direction": "CREDIT",
+        "status": "POSTED",
+        "channel": "CASH",
+    }
+
+    class PaginatedSource:
+        source = "synthetic"
+
+        def __init__(self, first_total: int | None, first_schema: str) -> None:
+            first_page: dict[str, Any] = {
+                "items": [dict(item, source_transaction_id="one")],
+                "as_of": start.isoformat(),
+                "schema_version": first_schema,
+                "next_cursor": "next",
+            }
+            if first_total is not None:
+                first_page["total_count"] = first_total
+            self.pages = iter(
+                [
+                    first_page,
+                    {
+                        "items": [dict(item, source_transaction_id="two")],
+                        "total_count": 2,
+                        "as_of": start.isoformat(),
+                        "schema_version": "1.0",
+                        "next_cursor": None,
+                    },
+                ]
+            )
+
+        def request_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            return next(self.pages)
+
+    for total, schema, reason in (
+        (2, "1.0", None),
+        (None, "1.0", "reported_total_missing"),
+        (1, "1.0", "reported_total_changed_between_pages"),
+        (2, "2.0", "schema_version_changed_between_pages"),
+    ):
+        client = cast(ConnectorHttpClient, PaginatedSource(total, schema))
+        result = TransactionConnector(client, timedelta(days=1)).fetch_window(
+            "customer", start, start + timedelta(days=1)
+        )
+        assert result.completeness.status == ("INCOMPLETE" if reason else "COMPLETE")
+        if reason:
+            assert reason in result.completeness.reasons
+
+
+def test_empty_page_without_reported_total_is_not_complete() -> None:
+    class MissingTotalSource(FakeSource):
+        def request_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            return {"items": [], "as_of": "2026-09-15T00:00:00+00:00", "schema_version": "1.0"}
+
+    start = datetime(2026, 9, 15, tzinfo=UTC)
+    client = cast(ConnectorHttpClient, MissingTotalSource([]))
+    result = TransactionConnector(client, timedelta(days=1)).fetch_window(
+        "customer", start, start + timedelta(days=1)
+    )
+    assert result.completeness.status == "INCOMPLETE"
+    assert "reported_total_missing" in result.completeness.reasons
