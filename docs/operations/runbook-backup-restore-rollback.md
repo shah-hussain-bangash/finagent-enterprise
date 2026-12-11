@@ -71,12 +71,15 @@ Keep retention execution disabled until an approved reconciliation design, audit
 treatment and concurrent-hold behavior have been implemented and verified for the deployment.
 Do not treat this local runbook as an approved production recovery procedure.
 
-## Application rollback
-1. Images are immutable and tagged; roll back with `helm rollback finagent <revision>` (or redeploy the
-   previous tag). The API/worker refuse to resume runs whose checkpoint graph version differs
-   (HUMAN_REVIEW, no silent replay).
-2. Database migrations are forward-only in shared environments; each revision has a tested
-   `downgrade` (the test suite runs base -> head every session) for local/disposable use only.
+## Application rollback — proposed, not verified
+1. A previously built image and `helm rollback finagent <revision>` are possible application rollback
+   mechanisms, but an end-to-end rollback and the earlier application's compatibility with the current
+   schema have not been verified. Image immutability, availability and deployment behavior must be
+   established in the target environment. The API/worker refuse to resume runs whose checkpoint graph
+   version differs (HUMAN_REVIEW, no silent replay).
+2. Treat database migrations as forward-only in shared environments. A base-to-head migration test
+   validates upgrades, not downgrades. Migration 0017's downgrade drops case-note tables and is not a
+   data-preserving rollback. Other downgrade paths are unverified and are for disposable testing only.
 3. AI configuration rollback: `POST /api/v1/admin/config-versions/{id}/rollback` re-promotes an earlier
    evaluated configuration (lineage kept).
 4. Containment (SPR-050): disable the write flag (`PUT /api/v1/admin/feature-flags/case_status_write`)
