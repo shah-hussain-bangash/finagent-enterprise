@@ -15,6 +15,7 @@ function pageWithValidation(valid, calls = [], history = false, destinations = [
     "next/link": { __esModule: true, default: ({ href, children }) => React.createElement("a", { href }, children) },
     "@/app/actions": { createExport() {}, editReport() {}, submitReport() {}, withdrawReport() {} },
     "@/components/StatusBadge": { FindingTag: () => null },
+    "@/components/ExportReportForm": { ExportReportForm: () => React.createElement("button", null, "Export this version") },
     "@/components/SubmitButton": { SubmitButton: ({ children }) => React.createElement("button", null, children) },
     "@/components/ReportActionGuard": { ReportActionLock: React.createContext(() => {}), ReportActionGuard: ({ children }) => children, ReportActionArea: ({ children }) => children },
     "@/components/ui": { Empty: ({ children }) => React.createElement("p", null, children), ErrorState: () => null, Flash: () => null, Tabs: () => null, When: () => null },

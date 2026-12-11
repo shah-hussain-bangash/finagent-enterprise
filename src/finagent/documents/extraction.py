@@ -67,10 +67,14 @@ REQUIRED = {
     "CHEQUE": ("cheque_number", "cheque_date", "cheque_amount", "payee", "bank_name"),
 }
 _CHEQUE_ALIASES = {
-    "cheque number": "cheque_number", "check number": "cheque_number",
-    "cheque date": "cheque_date", "check date": "cheque_date",
-    "cheque amount": "cheque_amount", "check amount": "cheque_amount",
-    "payee": "payee", "bank name": "bank_name",
+    "cheque number": "cheque_number",
+    "check number": "cheque_number",
+    "cheque date": "cheque_date",
+    "check date": "cheque_date",
+    "cheque amount": "cheque_amount",
+    "check amount": "cheque_amount",
+    "payee": "payee",
+    "bank name": "bank_name",
 }
 STATEMENT_COLUMNS = ("booking_time", "amount", "currency", "direction", "status")
 _KV = re.compile(r"^\s*([A-Za-z][A-Za-z .'/-]{0,40}?)\s*:\s*(.+?)\s*$")
@@ -105,9 +109,14 @@ def typed_field(key: str, raw: str, prov: dict[str, Any]) -> ExtractedField:
     if kind == MONEY:
         amount = parse_money(raw)
         return ExtractedField(
-            key, raw, kind, "PRESENT", "VALID" if amount else "INVALID_FORMAT",
+            key,
+            raw,
+            kind,
+            "PRESENT",
+            "VALID" if amount else "INVALID_FORMAT",
             "format validated; amount not verified" if amount else "amount requires an explicit ISO currency",
-            currency=amount[1] if amount else None, **base,
+            currency=amount[1] if amount else None,
+            **base,
         )
     if kind == IDENTIFIER:
         if _IDENT.fullmatch(raw):

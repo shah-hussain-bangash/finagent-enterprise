@@ -2,13 +2,12 @@ import { CasePageHeading } from "@/components/CasePageHeading";
 import { EvidenceReference } from "@/components/EvidenceReference";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { createExport } from "@/app/actions";
+import { ExportReportForm } from "@/components/ExportReportForm";
 import { RecoveryReasonForm } from "@/components/RecoveryReasonForm";
 import { ReportActionArea, ReportActionGuard } from "@/components/ReportActionGuard";
 import { ReportEditForm } from "@/components/ReportEditForm";
 import { SubmitReportForm } from "@/components/SubmitReportForm";
 import { FindingTag, type FindingKind } from "@/components/StatusBadge";
-import { SubmitButton } from "@/components/SubmitButton";
 import { Empty, ErrorState, Flash, Tabs, When } from "@/components/ui";
 import { load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
@@ -100,12 +99,7 @@ export default async function ReportPage({ params, searchParams }: {
           {!uncertainAction && isCurrent && report?.status === "SUBMITTED" ? (
             <RecoveryReasonForm kind="withdraw" recordId={id} />
           ) : null}
-          {!uncertainAction && <form action={createExport} className="inline panel">
-            <input type="hidden" name="case_id" value={id} />
-            <input type="hidden" name="version_no" value={v.data.version_no} />
-            <SubmitButton>Export this version</SubmitButton>
-            <span className="muted">Reviewers and supervisors only. Unapproved versions carry a DRAFT watermark.</span>
-          </form>}
+          {!uncertainAction && <ExportReportForm caseId={id} version={v.data.version_no} />}
           </ReportActionArea>
         </>
       ) : null}

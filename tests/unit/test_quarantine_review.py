@@ -39,7 +39,9 @@ def test_review_rejects_unauthorized_or_unverified_principals(ctx: PrincipalCont
     session = MagicMock()
     with pytest.raises(AppError):
         review(
-            session, ctx, str(uuid4()),
+            session,
+            ctx,
+            str(uuid4()),
             QuarantineReview(version_id=uuid4(), reason="A sufficient review reason"),
         )
     assert not session.mock_calls
@@ -47,11 +49,17 @@ def test_review_rejects_unauthorized_or_unverified_principals(ctx: PrincipalCont
 
 def test_delegated_supervisor_cannot_record_review() -> None:
     ctx = PrincipalContext(
-        uuid4(), uuid4(), PrincipalKind.USER, frozenset({Role.AML_SUPERVISOR}),
-        mfa_satisfied=True, assigned_roles=frozenset(),
+        uuid4(),
+        uuid4(),
+        PrincipalKind.USER,
+        frozenset({Role.AML_SUPERVISOR}),
+        mfa_satisfied=True,
+        assigned_roles=frozenset(),
     )
     with pytest.raises(AppError):
         review(
-            MagicMock(), ctx, str(uuid4()),
+            MagicMock(),
+            ctx,
+            str(uuid4()),
             QuarantineReview(version_id=uuid4(), reason="Review of flagged file"),
         )

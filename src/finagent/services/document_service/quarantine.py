@@ -33,17 +33,25 @@ def review(
     if found is None:
         raise not_found()
     doc, case = found
-    version = session.scalar(select(DocumentVersion).where(
-        DocumentVersion.tenant_id == ctx.tenant_id,
-        DocumentVersion.document_id == doc.id,
-        DocumentVersion.id == body.version_id,
-    ).with_for_update())
+    version = session.scalar(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.tenant_id == ctx.tenant_id,
+            DocumentVersion.document_id == doc.id,
+            DocumentVersion.id == body.version_id,
+        )
+        .with_for_update()
+    )
     if version is None:
         raise not_found()
-    record = session.scalar(select(QuarantineRecord).where(
-        QuarantineRecord.tenant_id == ctx.tenant_id,
-        QuarantineRecord.document_version_id == version.id,
-    ).with_for_update())
+    record = session.scalar(
+        select(QuarantineRecord)
+        .where(
+            QuarantineRecord.tenant_id == ctx.tenant_id,
+            QuarantineRecord.document_version_id == version.id,
+        )
+        .with_for_update()
+    )
     if record is None:
         raise not_found()
     if record.status != "OPEN" or version.status != "QUARANTINED":
@@ -52,10 +60,22 @@ def review(
     record.resolved_at = datetime.now(UTC)
     record.resolved_by = ctx.principal_id
     record.resolution_note = body.reason
-    audit.record(session, tenant_id=doc.tenant_id, action="QUARANTINE_REVIEWED",
-                 object_type="document", object_id=str(doc.id), outcome="SUCCESS",
-                 actor_principal_id=ctx.principal_id, actor_kind=ctx.kind.value, case_id=case.id,
-                 details={"version_id": str(version.id), "quarantine_id": str(record.id),
-                          "reason": body.reason, "file_status": "QUARANTINED"})
+    audit.record(
+        session,
+        tenant_id=doc.tenant_id,
+        action="QUARANTINE_REVIEWED",
+        object_type="document",
+        object_id=str(doc.id),
+        outcome="SUCCESS",
+        actor_principal_id=ctx.principal_id,
+        actor_kind=ctx.kind.value,
+        case_id=case.id,
+        details={
+            "version_id": str(version.id),
+            "quarantine_id": str(record.id),
+            "reason": body.reason,
+            "file_status": "QUARANTINED",
+        },
+    )
     session.flush()
     return {"review_status": "CLOSED", "file_status": version.status}

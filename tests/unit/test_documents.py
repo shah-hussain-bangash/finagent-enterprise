@@ -37,10 +37,21 @@ def test_cheque_upload_supports_readable_document_formats_only() -> None:
 
 
 def test_synthetic_cheque_extraction_preserves_uncertainty_and_provenance() -> None:
-    result = extract("CHEQUE", {"status": "PARSED", "segments": [{"page": 1, "text": (
-        "Cheque number: ABC-1234\nCheque date: 2026-01-12\nCheque amount: AED 100.00\n"
-        "Payee: Synthetic Person\nBank name: Synthetic Bank\nCheque amount: AED 200.00"
-    )}]})
+    result = extract(
+        "CHEQUE",
+        {
+            "status": "PARSED",
+            "segments": [
+                {
+                    "page": 1,
+                    "text": (
+                        "Cheque number: ABC-1234\nCheque date: 2026-01-12\nCheque amount: AED 100.00\n"
+                        "Payee: Synthetic Person\nBank name: Synthetic Bank\nCheque amount: AED 200.00"
+                    ),
+                }
+            ],
+        },
+    )
     amounts = [field for field in result if field.field_key == "cheque_amount"]
     assert len(amounts) == 2 and all(field.validation_status == "CONFLICTING" for field in amounts)
     assert all(field.page == 1 and field.currency == "AED" for field in amounts)
@@ -72,9 +83,14 @@ def test_synthetic_cheque_pdf_can_be_parsed_and_reviewed() -> None:
 
 def test_cheque_ocr_values_require_human_verification() -> None:
     parsed = {
-        "status": "PARSED", "ocr_provider": "synthetic-test", "segments": [
-            {"page": 2, "text": "Cheque date: 2026-01-12\nCheque amount: AED 100.00\n"
-             "Cheque number: DEMO-1234\nCheque number: DEMO-4321"}
+        "status": "PARSED",
+        "ocr_provider": "synthetic-test",
+        "segments": [
+            {
+                "page": 2,
+                "text": "Cheque date: 2026-01-12\nCheque amount: AED 100.00\n"
+                "Cheque number: DEMO-1234\nCheque number: DEMO-4321",
+            }
         ],
     }
     fields = extract("CHEQUE", parsed)

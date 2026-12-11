@@ -456,21 +456,17 @@ export async function decide(form: FormData): Promise<{ok: boolean; message: str
   }
 }
 
-export async function createExport(form: FormData): Promise<never> {
+export async function createExport(form: FormData): Promise<{ok: boolean; exportId?: string; message: string; uncertain?: boolean}> {
   const caseId = str(form, "case_id");
-  let exportId: string | null = null;
-  let failure = "Export failed.";
   try {
     const out = await api<{ export_id: string }>("/api/v1/exports", {
       json: { case_id: caseId, ...(str(form, "version_no") ? { version_no: Number(str(form, "version_no")) } : {}) },
     });
-    exportId = out.export_id;
+    return {ok: true, exportId: out.export_id, message: "Export created. Your download should begin shortly."};
   } catch (e) {
     if (!(e instanceof ApiRequestError)) throw e;
-    failure = `${e.code}: ${e.message}`;
+    return {ok: false, message: `${e.code}: ${e.message}`, uncertain: e.code === "CONNECTION_ERROR"};
   }
-  if (!exportId) to(`/cases/${caseId}/report`, "error", failure);
-  redirect(`/exports/${exportId}`); // route handler streams the authorized file
 }
 
 // ------------------------------------------------------------------ knowledge

@@ -13,6 +13,8 @@ function loadPage(versions = [{ version_id: "version-1", version_no: 1, status: 
   const data = { document_id: "document-1", case_id: "case-1", title: "Sample", document_type: "PASSPORT", current_version_no: 1, can_correct_fields: true, versions, fields: [field("field-1", "full_name"), field("field-2", "expiry_date")], field_history: [] };
   const mocks = {
     "@/components/UploadDocumentVersionForm": { UploadDocumentVersionForm: () => null },
+    "@/components/CorrectDocumentTypeForm": { CorrectDocumentTypeForm: () => null },
+    "@/components/QuarantineReviewForm": { QuarantineReviewForm: () => null },
     "@/lib/case-return": { safeCaseReturn: () => null },
     "next/link": { __esModule: true, default: ({ href, children }) => React.createElement("a", { href }, children) },
     "@/app/actions": { correctField() {} },
