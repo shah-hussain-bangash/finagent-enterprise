@@ -20,9 +20,14 @@ were synthetic markers, not recomputed content digests. The restored
 schema accepted `alembic upgrade head`, and the application verified a one-event synthetic audit
 chain. One small local dump took about 0.4 seconds and the `pg_restore` command took about 3.4
 seconds, excluding migrations and verification; these are observations, not RPO/RTO guarantees.
-The restore helper's complete success path, blob recovery, rollback and larger workloads remain
-unverified by this check. The source was the candidate based on `f64a994` plus the restore-guard
-changes under review; no existing FinAgent database was used.
+On a separate restored copy, downgrading migration 0017 and reapplying it took about 2.2 and 2.3
+seconds respectively; the synthetic report/snapshot link and one-event audit chain remained.
+**Migration 0017 downgrade drops case-note tables**, so this is not a safe general rollback for
+databases containing notes. A fresh PostgreSQL instance initially failed restore because the
+`finagent_app` role referenced by backup grants was absent; provisioning that role before a new
+restore target resolved the test. The helper's complete success path, blob recovery, other
+migration rollbacks and larger workloads remain unverified. The source was the candidate based
+on `f64a994` plus the restore-guard changes under review; no existing FinAgent database was used.
 
 `python scripts/backup_restore.py restore var/backups/<file>.dump --target finagent_restore_check`
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the

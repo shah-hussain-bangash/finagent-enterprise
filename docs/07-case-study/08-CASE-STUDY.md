@@ -15,6 +15,7 @@
 | Source baseline | [`f0a32b7`, main, 20 November 2026][baseline] |
 | Directly inspected hosted evidence | [CI run 44723085210][ci]: five successful jobs; 724 passed and 11 deselected in the full-suite invocation; 82/82 defined mutations caught |
 | Later investigation evidence | [CI run #77](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45394113664), branch commit [`a6c157b`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/a6c157b8d059fdc1ac93cbaa3d158050395c7ebf): seven successful jobs and 17 synthetic browser scenarios |
+| More recent synthetic candidate evidence | [CI run #172](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/48727929963) passed seven jobs at `f64a994`: 31 browser scenarios, 816 full-suite tests (41 deselected), and 83/83 selected mutations. Later changes require their own checks. |
 | Current maturity | Implemented synthetic workflow; cloud deployment, live-provider acceptance and institutional approval remain open |
 
 **The architectural contribution:** FinAgent connects evidence gathering, bounded AI capabilities, deterministic financial checks, versioned reports and independent review within a recoverable workflow. Its most useful demonstration is the control path from an authorized case to a reviewed decision—and the behavior when evidence, permissions or external outcomes change.
