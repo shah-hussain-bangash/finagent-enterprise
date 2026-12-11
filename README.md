@@ -13,7 +13,7 @@ Use these **public sample credentials** to explore the sign-in screen and enter 
 
 The credentials are checked in the browser for demonstration only and **do not secure the site**. The preview uses synthetic examples; it has no real account authentication, connected case data, saved decisions or live AI. Do not enter real passwords or customer information. The preview's source is on the [demo/render-synthetic branch](https://github.com/shah-hussain-bangash/finagent-enterprise/tree/demo/render-synthetic/render-demo).
 
-**Start here:** Use the [local setup](#run-locally), then follow the [synthetic investigation walkthrough](docs/workspace-demo-walkthrough.md). The [release candidate record](docs/05-testing-evidence/19-RELEASE-CANDIDATE.md) identifies the branch, current CI and outstanding acceptance. Historical evidence for the earlier `6c0bb87` baseline remains in [its CI run](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44917079385).
+**Start here for the CI-tested baseline:** Follow the [setup at `6c0bb87`](https://github.com/shah-hussain-bangash/finagent-enterprise/blob/6c0bb8714e8f4abe991712692b01cffbd32bb73f/README.md#run-locally), the [synthetic investigation walkthrough](https://github.com/shah-hussain-bangash/finagent-enterprise/blob/6c0bb8714e8f4abe991712692b01cffbd32bb73f/docs/workspace-demo-walkthrough.md), and the [five successful CI jobs](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/44917079385) for that revision. [Later portal previews](#finagent-portal-screenshots) show separate development work.
 
 **Human-reviewed AML investigations · Evidence provenance · Governed AI · Enterprise architecture**
 
@@ -201,6 +201,8 @@ The [documentation index](docs/README.md) provides a numbered, end-to-end readin
 For current gaps and decisions, see the [UI tracker](docs/production-ui-work-tracker.md), [implementation status](docs/implementation-status.md), and [open decision register](docs/decisions/open-decisions.md).
 
 ## Run locally
+
+For the current integration candidate, see the [release evidence record](docs/05-testing-evidence/19-RELEASE-CANDIDATE.md).
 
 Use a dedicated synthetic environment. Prerequisites and ports should be checked for the machine: Python 3.12, Node.js 22 and Docker Desktop are documented for the local Windows setup. Test fixtures can reset their configured test database; check its target before execution.
 

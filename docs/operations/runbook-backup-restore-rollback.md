@@ -15,7 +15,8 @@ to fail if the target already exists; it does not drop an existing target. A loc
 PostgreSQL check on 11 December 2026 confirmed an existing synthetic marker survived a refused
 restore. A second isolated local check used current migrations and synthetic case, report and
 snapshot rows. The backup helper produced a PostgreSQL dump; a manual `pg_restore` into a new
-database preserved the report-to-snapshot link and stored content/hash values. The restored
+database preserved the report-to-snapshot link and stored content/hash fields. The hash fields
+were synthetic markers, not recomputed content digests. The restored
 schema accepted `alembic upgrade head`, and the application verified a one-event synthetic audit
 chain. One small local dump took about 0.4 seconds and the `pg_restore` command took about 3.4
 seconds, excluding migrations and verification; these are observations, not RPO/RTO guarantees.
