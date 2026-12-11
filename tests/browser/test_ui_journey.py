@@ -154,7 +154,19 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
     finally:
         stop.set()
         worker_thread.join(timeout=15)
-        web.terminate()
+        if web.poll() is None:
+            if os.name == "nt":
+                # npx launches cmd.exe and node.exe on Windows; terminating only
+                # the parent leaves the test server listening after the test.
+                taskkill = Path(os.environ["SYSTEMROOT"]) / "System32" / "taskkill.exe"
+                subprocess.run(  # noqa: S603 - fixed executable and child PID
+                    [str(taskkill), "/PID", str(web.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            else:
+                web.terminate()
         server.should_exit = True
         web.wait(timeout=10)
         api_thread.join(timeout=15)
