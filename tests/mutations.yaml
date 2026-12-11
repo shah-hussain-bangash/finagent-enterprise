@@ -332,6 +332,13 @@
   replace: "                if False:"
   tests: [tests/unit/test_transaction_duplicate_completeness.py::test_conflicting_duplicate_is_incomplete_but_identical_replay_is_complete]
 
+- id: restore-must-not-drop-target
+  control: restore never deletes an existing target database
+  file: scripts/backup_restore.py
+  find: "    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
+  replace: "    _run([*psql, f'DROP DATABASE IF EXISTS \"{target}\"'])\n    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
+  tests: [tests/unit/test_backup_restore_safety.py::test_existing_target_is_never_dropped_or_restored]
+
 - id: retry-only-transient
   control: permanent connector errors are never retried
   file: src/finagent/integrations/resilience.py

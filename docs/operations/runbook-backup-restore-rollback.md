@@ -10,6 +10,19 @@ RPO/RTO are OPEN (SEC-D09); PROPOSED 4 h / 15 min. Nothing here has been exercis
   data key; back up `var/blobs` together with the dump and keep the key separately.
 
 ## Restore (local, disposable target only)
+The helper refuses protected or invalid target names and relies on PostgreSQL `CREATE DATABASE`
+to fail if the target already exists; it does not drop an existing target. A local isolated
+PostgreSQL check on 11 December 2026 confirmed an existing synthetic marker survived a refused
+restore. A second isolated local check used current migrations and synthetic case, report and
+snapshot rows. The backup helper produced a PostgreSQL dump; a manual `pg_restore` into a new
+database preserved the report-to-snapshot link and stored content/hash values. The restored
+schema accepted `alembic upgrade head`, and the application verified a one-event synthetic audit
+chain. One small local dump took about 0.4 seconds and the `pg_restore` command took about 3.4
+seconds, excluding migrations and verification; these are observations, not RPO/RTO guarantees.
+The restore helper's complete success path, blob recovery, rollback and larger workloads remain
+unverified by this check. The source was the candidate based on `f64a994` plus the restore-guard
+changes under review; no existing FinAgent database was used.
+
 `python scripts/backup_restore.py restore var/backups/<file>.dump --target finagent_restore_check`
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the
 audit hash-chain check. Before granting access to a restored copy, re-apply deletions and legal holds

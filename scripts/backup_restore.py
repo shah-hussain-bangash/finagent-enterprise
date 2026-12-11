@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -35,10 +36,14 @@ def backup() -> Path:
 
 
 def restore(dump: Path, target: str) -> None:
-    if target in ("finagent", "postgres", "finagent_test") or not target.replace("_", "").isalnum():
+    if target in ("finagent", "postgres", "finagent_test") or not re.fullmatch(
+        r"[A-Za-z_][A-Za-z0-9_]{0,62}", target
+    ):
         raise SystemExit("refusing this target; choose a NEW database name (letters, digits, underscore)")
+    if not dump.is_file():
+        raise SystemExit("backup file is not available; no database was created")
     psql = [*DOCKER, "psql", "-U", "finagent", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c"]
-    _run([*psql, f'DROP DATABASE IF EXISTS "{target}"'])
+    # CREATE fails atomically if the target exists; never delete an existing database.
     _run([*psql, f'CREATE DATABASE "{target}" OWNER finagent'])
     with dump.open("rb") as fh:
         _run([*DOCKER, "pg_restore", "-U", "finagent", "-d", target, "--no-owner"], stdin=fh)
