@@ -27,9 +27,18 @@ seconds respectively; the synthetic report/snapshot link and one-event audit cha
 **Migration 0017 downgrade drops case-note tables**, so this is not a safe general rollback for
 databases containing notes. A fresh PostgreSQL instance initially failed restore because the
 `finagent_app` role referenced by backup grants was absent; provisioning that role before a new
-restore target resolved the test. The helper's complete success path, blob recovery, other
-migration rollbacks and larger workloads remain unverified. The source was the candidate based
+restore target resolved the test. The source was the candidate based
 on `f64a994` plus the restore-guard changes under review; no existing FinAgent database was used.
+
+A later isolated Windows rehearsal on 11 December 2026 exercised the complete helper path at
+candidate revision `f6e32d6512eaa4b06038439ee6d5a0220d0bad0a`: `backup` created a 272,402-byte
+dump, and `restore` created a new database, ran migrations and reported both synthetic tenant
+audit chains valid. A one-event synthetic audit record was present after restore. The source and
+restored synthetic report content, stored marker hashes and snapshot reference matched; those
+marker hashes were not recomputed content digests. A second restore to the same target failed as
+expected, and the restored report remained present. This used one disposable local dataset and
+an existing local application role. Blob recovery, other migration rollbacks, larger workloads,
+and recovery in the target environment remain unverified.
 
 `python scripts/backup_restore.py restore var/backups/<file>.dump --target finagent_restore_check`
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the
