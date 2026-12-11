@@ -103,6 +103,7 @@ h2 { font-size: 1.15rem; margin: 16px 0 8px; }
 .approval-table table { min-width: 570px; }
 @media (max-width: 600px) { .approval-filter label, .approval-filter select, .approval-filter button { width: 100%; } }
 .case-queue-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.case-queue-filter select { min-width: 0; max-width: 100%; }
 .case-ref-help { flex-basis: 100%; color: #52677b; font-size: .85rem; }
 .case-queue-table { overflow-x: auto; }
 .case-queue-table table { min-width: 680px; }

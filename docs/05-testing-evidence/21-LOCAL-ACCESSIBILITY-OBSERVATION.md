@@ -29,3 +29,12 @@ Screen-reader use, zoom, other pages and data states, additional contrast pairs,
 and independent accessibility review remain open. The local scan reported one
 OpenTelemetry deprecation warning; it did not perform an assistive-technology
 audit.
+
+A later one-off 200% CSS-zoom simulation at a 640-pixel viewport found that the
+analyst case queue required horizontal page scrolling (680 pixels of content);
+the reviewer queue passed that check. After constraining the case-filter select,
+both queue checks passed: the filters were reachable by Tab and no horizontal
+page overflow was detected in the tested empty state. Two regression scenarios
+were added to the browser evidence gate. CSS zoom does not reproduce all browser
+zoom behavior; testing actual browser zoom, populated states and other pages
+remains open.
