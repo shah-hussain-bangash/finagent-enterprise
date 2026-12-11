@@ -82,6 +82,10 @@ def test_capabilities_produce_validated_findings_with_lineage(prep: Prepared) ->
     assert all(r.startswith("cite:") for f in cmp_.accepted for r in f["evidence_refs"])
     report = run_report(facts, scope, [kyc, aml, doc, cmp_])
     assert report.status == "PARTIAL"  # upstream PARTIAL is never upgraded
+    assert any(
+        "refund relationships and netting are not modeled" in item
+        for item in report.limitations["unresolved_questions"]
+    )
     assert {s["section_id"] for s in report.sections} >= {
         "alert_context",
         "calculations",
@@ -90,6 +94,10 @@ def test_capabilities_produce_validated_findings_with_lineage(prep: Prepared) ->
     with transaction(prep.factory) as s:
         out = s.get(AgentOutput, report.output_id)
         assert out is not None
+        assert any(
+            "refund relationships and netting are not modeled" in item
+            for item in out.output["limitations"]["unresolved_questions"]
+        )
         lineage = out.lineage
     assert lineage["prompt_hash"] and lineage["provider"] == "mock-model-provider"
     assert (

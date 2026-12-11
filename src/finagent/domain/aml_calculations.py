@@ -194,4 +194,13 @@ def compute(
     out.disclosures.append(
         f"Window semantics [start, end); threshold and band are SYNTHETIC ({RULE_VERSION})."
     )
+    out.disclosures.append(
+        "Posted credits and debits are gross directional totals; refund relationships and netting "
+        "are not modeled."
+    )
+    if any(t.amount.amount < 0 for t in txns):
+        out.disclosures.append(
+            "Negative transaction amounts are included as supplied without sign normalization; "
+            "verify the source's direction and sign conventions."
+        )
     return out

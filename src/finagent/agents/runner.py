@@ -699,6 +699,13 @@ def run_report(
             "unresolved_questions": [],
         }
     )
+    if retain_content:
+        # These are produced by deterministic code, not the model. Preserve them in the
+        # saved report even when the model omits them, without trusting model-added text.
+        validated_questions = cast(list[str], limitations["unresolved_questions"])
+        limitations["unresolved_questions"] = list(
+            dict.fromkeys([*facts.calcs.disclosures, *validated_questions])
+        )[:50]
 
     stored: JsonDict = {
         "sections": sections,

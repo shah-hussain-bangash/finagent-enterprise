@@ -34,6 +34,13 @@ published nor signed. Later changes, including restore protection, were tested s
 
 The finalized local synthetic example used separate analyst, reviewer and supervisor identities. Its two older documents remain quarantined after recorded supervisor reviews; separate parsed synthetic evidence was selected. The report is a historical snapshot, not a regulatory filing, and document authenticity remains unverified. The public Render preview is browser-only, with no live account authentication, saved decisions, connected case data or live AI.
 
+Transaction calculations show posted credits and debits as separate gross directional
+totals. The source contract does not model refund relationships, so no refund netting
+is inferred. Negative amounts are included as supplied; when present, the calculation
+discloses that their source sign and direction conventions require review. These
+deterministic disclosures are retained as report limitations. A source-specific refund
+and signed-amount policy still requires an accountable decision.
+
 Remaining acceptance includes clean-checkout reproduction, broader financial correctness and recovery checks, independent English/Arabic AI evaluation, accessibility, performance, and live-provider or source-system validation. Synthetic thresholds are local research defaults, not approved bank policy. Historical test results and screenshots apply only to their stated revisions and environments; they do not establish production readiness.
 
 The [identity evidence draft](20-IDENTITY-EVIDENCE-DRAFT.md) distinguishes local checks from

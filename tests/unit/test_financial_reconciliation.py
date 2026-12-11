@@ -49,3 +49,46 @@ def test_posted_totals_reconcile_with_currency_status_and_band_boundaries() -> N
     assert any(
         "USD" in disclosure and "no conversion rule" in disclosure for disclosure in result.disclosures
     )
+
+
+def test_refund_and_signed_amounts_are_not_silently_netted() -> None:
+    items = [
+        {
+            "source_transaction_id": "original",
+            "amount": "100.00",
+            "currency": "AED",
+            "direction": "CREDIT",
+            "status": "POSTED",
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        },
+        {
+            "source_transaction_id": "refund",
+            "amount": "25.00",
+            "currency": "AED",
+            "direction": "DEBIT",
+            "status": "POSTED",
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        },
+        {
+            "source_transaction_id": "signed",
+            "amount": "-5.00",
+            "currency": "AED",
+            "direction": "CREDIT",
+            "status": "POSTED",
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        },
+    ]
+    result = compute(
+        items,
+        threshold=Threshold(Decimal("1000"), "AED", Decimal("10")),
+        window_start=datetime(2026, 9, 15, tzinfo=UTC),
+        window_end=datetime(2026, 9, 16, tzinfo=UTC),
+        expected_turnover=None,
+    )
+    assert result.values["posted_credit_total_AED"].value == "95.00"
+    assert result.values["posted_debit_total_AED"].value == "25.00"
+    assert any("refund relationships and netting are not modeled" in d for d in result.disclosures)
+    assert any("without sign normalization" in d for d in result.disclosures)
