@@ -39,7 +39,7 @@ if (-not (Test-Path ".venv")) {
 }
 & .venv\Scripts\python.exe -m pip install --upgrade pip | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not update pip in the project Python environment." }
-& .venv\Scripts\python.exe -m pip install -e ".[dev]"
+& .venv\Scripts\python.exe -m pip install -c requirements.lock -e ".[dev]"
 if ($LASTEXITCODE -ne 0) { throw "Could not install the project Python dependencies." }
 Push-Location apps\web
 try {
