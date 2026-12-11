@@ -4,7 +4,7 @@ This integration branch is under review in [PR #8](https://github.com/shah-hussa
 
 ## Reproducible starting point
 
-Use a clean checkout of the candidate revision. The [README setup](../../README.md#run-locally) describes the local stack, and the [provisional acceptance journey](../testing/acceptance-journey.md) describes the exercised synthetic workflow. Python dependencies are bounded by `requirements.lock` when the documented constraints-based install is used; `apps/web/package-lock.json` records the web dependency tree. CI currently installs the Python dev extra without that constraints file, so its resolution is not fully pinned. Review migrations and configuration before connecting an existing database; use disposable synthetic data for tests.
+Use a clean checkout of the candidate revision. The [README setup](../../README.md#run-locally) describes the local stack, and the [provisional acceptance journey](../testing/acceptance-journey.md) describes the exercised synthetic workflow. CI and the documented constraints-based Python install use `requirements.lock`; `apps/web/package-lock.json` records the web dependency tree. The constraints file excludes platform-specific `greenlet` and browser tooling; CI pins Playwright separately. This is a constraints file rather than a complete hashed, platform-specific lock, and its revised CI install needs verification on the current candidate. Review migrations and configuration before connecting an existing database; use disposable synthetic data for tests.
 
 ## Evidence and limitations
 
