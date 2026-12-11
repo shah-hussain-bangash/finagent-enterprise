@@ -48,8 +48,9 @@ still rounded to two decimal places using half-even rounding. Decimal context
 limits, source currency rules and target-institution policies require further
 validation for production use.
 
-Transaction pagination marks a window incomplete when the source omits a reported
-total or changes its reported total or schema version between pages. This detects those inconsistencies,
+Transaction pagination marks a window incomplete when the source omits or returns
+an invalid transaction list or reported total, or changes its reported total or
+schema version between pages. This detects those inconsistencies,
 but a stable count and schema do not prove the source held a consistent snapshot;
 the current connector does not require a stable snapshot token. Live source
 contracts and snapshot semantics remain to be verified.

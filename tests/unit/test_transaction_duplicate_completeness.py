@@ -136,3 +136,30 @@ def test_empty_page_without_reported_total_is_not_complete() -> None:
     )
     assert result.completeness.status == "INCOMPLETE"
     assert "reported_total_missing" in result.completeness.reasons
+
+
+def test_malformed_page_metadata_cannot_prove_an_empty_window() -> None:
+    class MalformedSource(FakeSource):
+        def __init__(self, body: dict[str, Any]) -> None:
+            self.body = body
+
+        def request_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            return self.body
+
+    start = datetime(2026, 9, 15, tzinfo=UTC)
+    base = {"as_of": start.isoformat(), "schema_version": "1.0"}
+    for body, reason in (
+        ({**base, "total_count": 0}, "transaction_items_missing"),
+        ({**base, "items": None, "total_count": 0}, "transaction_items_invalid"),
+        ({**base, "items": {}, "total_count": 0}, "transaction_items_invalid"),
+        ({**base, "items": [], "total_count": False}, "reported_total_invalid"),
+        ({**base, "items": [], "total_count": 0.5}, "reported_total_invalid"),
+        ({**base, "items": [], "total_count": "0"}, "reported_total_invalid"),
+        ({**base, "items": [], "total_count": -1}, "reported_total_invalid"),
+    ):
+        client = cast(ConnectorHttpClient, MalformedSource(body))
+        result = TransactionConnector(client, timedelta(days=1)).fetch_window(
+            "customer", start, start + timedelta(days=1)
+        )
+        assert result.completeness.status == "INCOMPLETE"
+        assert reason in result.completeness.reasons
