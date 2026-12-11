@@ -27,6 +27,8 @@ if (-not $PSBoundParameters.ContainsKey('WebPort') -and $envSettings.FINAGENT_WE
     $WebPort = [int]$envSettings.FINAGENT_WEB_HOST_PORT
 }
 $mockBankPort = if ($envSettings.FINAGENT_MOCKBANK_HOST_PORT) { [int]$envSettings.FINAGENT_MOCKBANK_HOST_PORT } else { 8100 }
+# Migrations and Compose must use the same checkout configuration as child services.
+foreach ($key in $envSettings.Keys) { Set-Item -Path ('env:' + $key) -Value $envSettings[$key] }
 $py = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $py -PathType Leaf)) {
     throw "The project Python environment is missing. Run scripts\windows\setup.ps1 before starting FinAgent."
@@ -46,8 +48,13 @@ if ($LASTEXITCODE -ne 0) { throw "Could not start the local dependencies. Check 
 Write-Host "Waiting for the local PostgreSQL service..."
 $databaseReady = $false
 for ($i = 0; $i -lt 60; $i++) {
-    docker compose exec -T postgres pg_isready -U finagent *> $null
-    if ($LASTEXITCODE -eq 0) { $databaseReady = $true; break }
+    $savedPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        docker compose exec -T postgres pg_isready -U finagent 2>$null | Out-Null
+        $readyExitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $savedPreference }
+    if ($readyExitCode -eq 0) { $databaseReady = $true; break }
     Start-Sleep -Seconds 1
 }
 if (-not $databaseReady) { throw "PostgreSQL did not become ready. The application services were not started." }

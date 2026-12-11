@@ -111,13 +111,24 @@ if (-not (Test-Path ".env")) {
     Write-Host ".env exists - kept unchanged."
 }
 
+# Apply this checkout's configuration to the current process before Compose,
+# migrations and seeding; scripts/tasks.py otherwise supplies default database URLs.
+Get-Content .env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object {
+    $key, $value = $_ -split '=', 2
+    Set-Item -Path ('env:' + $key) -Value $value
+}
 docker compose up -d postgres redis mock-bank
 if ($LASTEXITCODE -ne 0) { throw "Could not start the local dependencies. Check Docker and the Compose output above." }
 Write-Host "Waiting for PostgreSQL..."
 $databaseReady = $false
 for ($i = 0; $i -lt 60; $i++) {
-    docker compose exec -T postgres pg_isready -U finagent *> $null
-    if ($LASTEXITCODE -eq 0) { $databaseReady = $true; break }
+    $savedPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        docker compose exec -T postgres pg_isready -U finagent 2>$null | Out-Null
+        $readyExitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $savedPreference }
+    if ($readyExitCode -eq 0) { $databaseReady = $true; break }
     Start-Sleep -Seconds 1
 }
 if (-not $databaseReady) { throw "PostgreSQL did not become ready. Migration and seeding were not started." }
