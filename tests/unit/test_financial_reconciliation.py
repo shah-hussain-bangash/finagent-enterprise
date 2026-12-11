@@ -5,6 +5,7 @@ from decimal import Decimal, localcontext
 
 import pytest
 
+from finagent.agents.prep import _indicators
 from finagent.agents.providers import _aml
 from finagent.domain.aml_calculations import RULE_VERSION, Threshold, compute, fmt
 from finagent.domain.money import Money
@@ -40,7 +41,7 @@ def test_three_decimal_currency_totals_are_not_rounded_to_cents() -> None:
     )
     assert result.values["posted_credit_total_KWD"].value == "1.003"
     assert result.values["posted_credit_total_KWD"].rule_id == "posted-credit-total"
-    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.3-SYNTHETIC"
+    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.4-SYNTHETIC"
     draft = _aml({"facts": {"calculations": result.as_dict()}, "evidence": {}})
     finding = next(item for item in draft["findings"] if item["claim_id"] == "aml-posted_credit_total_KWD")
     assert finding["value"] == "1.003"
@@ -96,6 +97,63 @@ def test_threshold_band_fails_instead_of_silently_rounding() -> None:
                 window_end=datetime(2026, 9, 16, tzinfo=UTC),
                 expected_turnover=None,
             )
+
+
+def test_largest_signed_debit_is_an_actual_posted_value() -> None:
+    items = [
+        {
+            "source_transaction_id": identifier,
+            "amount": amount,
+            "currency": "AED",
+            "direction": "DEBIT",
+            "status": status,
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        }
+        for identifier, amount, status in (
+            ("first", "-5.00", "POSTED"),
+            ("second", "-10.00", "POSTED"),
+            ("pending", "100.00", "PENDING"),
+        )
+    ]
+    result = compute(
+        items,
+        threshold=Threshold(Decimal("1000"), "AED", Decimal("10")),
+        window_start=datetime(2026, 9, 15, tzinfo=UTC),
+        window_end=datetime(2026, 9, 16, tzinfo=UTC),
+        expected_turnover=None,
+    )
+    assert result.values["largest_posted_debit_AED"].value == "-5.00"
+    assert any("numerically greatest source-signed value" in disclosure for disclosure in result.disclosures)
+
+
+def test_large_debit_indicator_does_not_claim_transfer_or_deposit_sequence() -> None:
+    item = {
+        "source_transaction_id": "cash-debit-only",
+        "amount": "1000",
+        "currency": "AED",
+        "direction": "DEBIT",
+        "status": "POSTED",
+        "channel": "CASH",
+        "value_date": "2026-09-15",
+    }
+    threshold = Threshold(Decimal("1000"), "AED", Decimal("10"))
+    result = compute(
+        [item],
+        threshold=threshold,
+        window_start=datetime(2026, 9, 15, tzinfo=UTC),
+        window_end=datetime(2026, 9, 16, tzinfo=UTC),
+        expected_turnover=None,
+    )
+    indicator = next(
+        i
+        for i in _indicators(result, threshold, None)  # type: ignore[arg-type]
+        if i["indicator_id"] == "LARGE_OUTGOING_TRANSFER"
+    )
+    assert indicator["observed"] is True
+    assert indicator["label"] == "A posted debit at or above the SYNTHETIC threshold (source-signed)"
+    assert "transfer" not in indicator["label"].lower()
+    assert "deposit" not in indicator["label"].lower()
 
 
 def test_posted_totals_reconcile_with_currency_status_and_band_boundaries() -> None:

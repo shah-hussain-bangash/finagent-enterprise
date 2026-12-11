@@ -64,7 +64,9 @@ CitationChecker = Callable[[JsonDict, str], tuple[bool, list[str]]]
 COMPLIANCE_QUERIES = {
     "STRUCTURING_PATTERN": ("repeated cash deposits just below the reporting threshold indicator"),
     "TURNOVER_ABOVE_EXPECTED": ("activity inconsistent with expected turnover review"),
-    "LARGE_OUTGOING_TRANSFER": ("large outgoing transfer after cash deposits"),
+    # Legacy identifier retained for evaluation compatibility; the calculation checks a debit,
+    # not the payment channel or its order relative to deposits.
+    "LARGE_OUTGOING_TRANSFER": ("posted debit at or above the synthetic reporting threshold"),
 }
 
 KYC_QUERY = "proof of address must be dated within days of the review"

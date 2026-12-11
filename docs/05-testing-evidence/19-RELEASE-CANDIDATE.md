@@ -44,7 +44,7 @@ is inferred. Negative amounts are included as supplied; when present, the calcul
 discloses that their source sign and direction conventions require review. These
 deterministic disclosures are retained as report limitations. A source-specific refund
 and signed-amount policy still requires an accountable decision.
-Calculation rule `aml-calcs-0.3-SYNTHETIC` retains meaningful fractional digits
+Calculation rule `aml-calcs-0.4-SYNTHETIC` retains meaningful fractional digits
 in monetary outputs rather than rounding every currency to two places. Values
 requiring more than 18 fractional places fail instead of being silently formatted;
 this technical bound is not a currency minor-unit policy. Monetary addition and
@@ -54,6 +54,13 @@ fail-closed technical bound, not validation for every possible amount. The turno
 ratio is still rounded to two decimal places using half-even rounding; its division
 and rounding behavior, Decimal context limits, source currency rules and target-
 institution policies require further validation for production use.
+
+The largest posted debit is selected from actual posted values, including negative
+source-signed amounts. For signed debits it is the numerically greatest value, not
+the largest absolute amount; source sign conventions remain unverified. The legacy
+`LARGE_OUTGOING_TRANSFER` indicator identifier is retained for evaluation compatibility,
+but its displayed claim and policy query describe a threshold-sized posted debit. The
+calculation does not establish the payment channel or its order relative to deposits.
 
 Transaction pagination marks a window incomplete when the source omits or returns
 an invalid transaction list or reported total, or changes its reported total or

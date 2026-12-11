@@ -16,7 +16,7 @@ from typing import Any
 
 from finagent.domain.money import Direction, Money, Txn, TxStatus, exact_add, posted_credit_totals
 
-RULE_VERSION = "aml-calcs-0.3-SYNTHETIC"
+RULE_VERSION = "aml-calcs-0.4-SYNTHETIC"
 CENT = Decimal("0.01")
 
 
@@ -111,7 +111,8 @@ def compute(
     for tx in txns:
         if tx.direction is Direction.DEBIT and tx.status is TxStatus.POSTED:
             debits[tx.amount.currency] = exact_add(debits[tx.amount.currency], tx.amount.amount)
-            largest[tx.amount.currency] = max(largest.get(tx.amount.currency, Decimal(0)), tx.amount.amount)
+            prior = largest.get(tx.amount.currency)
+            largest[tx.amount.currency] = tx.amount.amount if prior is None else max(prior, tx.amount.amount)
     for ccy, total in sorted(debits.items()):
         out.add(f"posted_debit_total_{ccy}", f"Posted debits ({ccy})", fmt(total), ccy, "posted-debit-total")
         out.add(
@@ -214,5 +215,12 @@ def compute(
         out.disclosures.append(
             "Negative transaction amounts are included as supplied without sign normalization; "
             "verify the source's direction and sign conventions."
+        )
+    if any(
+        t.amount.amount < 0 and t.direction is Direction.DEBIT and t.status is TxStatus.POSTED for t in txns
+    ):
+        out.disclosures.append(
+            "Largest posted debit is the numerically greatest source-signed value, not the largest absolute "
+            "amount; validate the source's sign conventions before interpreting it."
         )
     return out
