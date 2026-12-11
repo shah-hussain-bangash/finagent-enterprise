@@ -11,6 +11,12 @@ RPO/RTO are OPEN (SEC-D09); PROPOSED 4 h / 15 min. Nothing here has been exercis
   refuses to overwrite a dump with the same timestamp; a failed dump must not be treated as a
   verified backup.
 
+### Local consistency contract — quiescence required, not yet verified
+
+The database dump and blob copy are separate operations; the helper does not create a coordinated snapshot or prevent writes. For a candidate consistent set, an operator must stop and drain all application, worker, retention and external writers that can change the database or blobs, confirm no transactions or blob operations remain in flight, and keep them stopped until both the database dump and encrypted blob copy finish. Record the maintenance window, database dump, blob inventory and the separately protected key version together. An uncoordinated or partially completed capture is not a verified recoverable backup. The helper does not enforce or verify these conditions, and the complete quiescent procedure has not yet been rehearsed. Concurrent-write backup is unsupported by this local procedure.
+
+The deployed design references Key Vault, but an actual protected-key recovery path, access policy, version selection and independent recovery have not been verified. Never include the data key in the dump, blob copy, logs or evidence. A successful database restore alone does not prove that encrypted documents can be recovered.
+
 ## Restore (local, disposable target only)
 The helper refuses protected or invalid target names and relies on PostgreSQL `CREATE DATABASE`
 to fail if the target already exists; it does not drop an existing target. A local isolated
