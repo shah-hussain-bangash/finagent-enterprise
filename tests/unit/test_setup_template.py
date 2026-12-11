@@ -10,8 +10,11 @@ def test_setup_copies_example_and_preserves_existing_environment(tmp_path: Path)
     example = tasks.ROOT / ".env.example"
     assert example.is_file(), "The checkout must include the local configuration example"
     (tmp_path / ".env.example").write_bytes(example.read_bytes())
-    with patch.object(tasks, "ROOT", tmp_path), patch.object(tasks, "run"):
+    with patch.object(tasks, "ROOT", tmp_path), patch.object(tasks, "run") as install:
         tasks.setup()
+        install.assert_called_once_with(
+            tasks.PY, "-m", "pip", "install", "-c", "requirements.lock", "-e", ".[dev]"
+        )
         assert (tmp_path / ".env").read_bytes() == example.read_bytes()
         (tmp_path / ".env").write_text("SYNTHETIC_EXISTING=preserve\n", encoding="utf-8")
         tasks.setup()
