@@ -24,7 +24,7 @@ def _show_private_qr(uri: str) -> None:
     """Show the enrollment secret only in a temporary local window, never in terminal output."""
     import tkinter as tk
 
-    import qrcode
+    import qrcode  # type: ignore[import-untyped]  # Upstream package has no type information.
 
     qr = qrcode.QRCode(border=4)
     qr.add_data(uri)

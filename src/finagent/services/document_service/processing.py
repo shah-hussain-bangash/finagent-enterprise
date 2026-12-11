@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, true
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -190,7 +190,7 @@ def claim(
         rows = s.scalars(
             select(DocumentVersion)
             .where(
-                DocumentVersion.document_id == document_id if document_id is not None else True,
+                DocumentVersion.document_id == document_id if document_id is not None else true(),
                 or_(
                     DocumentVersion.status == "STORED",
                     and_(
