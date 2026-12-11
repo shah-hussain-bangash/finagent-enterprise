@@ -1192,7 +1192,6 @@ def test_download_rejects_blob_that_does_not_match_recorded_digest(client, token
     assert restored.status_code == 200 and restored.content == data
 
 
-
 @pytest.mark.req("MST:SEC-001", "FR-002", "SPR-011")
 @pytest.mark.release_blocker
 def test_documents_and_evidence_are_tenant_isolated(client, token, case) -> None:  # type: ignore[no-untyped-def]
