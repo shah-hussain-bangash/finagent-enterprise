@@ -89,6 +89,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
+      - name: Install local synthetic OCR tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr poppler-utils
+          tesseract --version
+          pdftoppm -v
       - run: pip install -e ".[dev]"
       - name: Release-blocker suite (prompt section 31) - must be 100% green
         run: python -m pytest -m release_blocker
