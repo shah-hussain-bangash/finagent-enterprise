@@ -613,6 +613,41 @@
         "title": "DocumentSegmentsPage",
         "type": "object"
       },
+      "DocumentTypeCorrection": {
+        "additionalProperties": false,
+        "properties": {
+          "document_type": {
+            "enum": [
+              "PASSPORT",
+              "PROOF_OF_ADDRESS",
+              "BANK_STATEMENT",
+              "SOURCE_OF_FUNDS",
+              "CHEQUE",
+              "OTHER"
+            ],
+            "title": "Document Type",
+            "type": "string"
+          },
+          "expected_record_version": {
+            "minimum": 1.0,
+            "title": "Expected Record Version",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 300,
+            "minLength": 10,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_type",
+          "expected_record_version",
+          "reason"
+        ],
+        "title": "DocumentTypeCorrection",
+        "type": "object"
+      },
       "EmailCode": {
         "additionalProperties": false,
         "properties": {
@@ -1064,6 +1099,28 @@
           "sections"
         ],
         "title": "PolicyVersionIn",
+        "type": "object"
+      },
+      "QuarantineReview": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 10,
+            "title": "Reason",
+            "type": "string"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "reason"
+        ],
+        "title": "QuarantineReview",
         "type": "object"
       },
       "ReconcileRequest": {
@@ -6743,6 +6800,146 @@
           }
         },
         "summary": "Correct Field",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{document_id}/quarantine-review": {
+      "post": {
+        "operationId": "review_quarantine_api_v1_documents__document_id__quarantine_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuarantineReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Review Quarantine Api V1 Documents  Document Id  Quarantine Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Quarantine",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{document_id}/type-correction": {
+      "post": {
+        "operationId": "correct_document_type_api_v1_documents__document_id__type_correction_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentTypeCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Correct Document Type Api V1 Documents  Document Id  Type Correction Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct Document Type",
         "tags": [
           "documents"
         ]
