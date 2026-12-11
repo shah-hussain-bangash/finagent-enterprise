@@ -16,12 +16,17 @@ from typing import Any
 
 from finagent.domain.money import Direction, Money, Txn, TxStatus, posted_credit_totals
 
-RULE_VERSION = "aml-calcs-0.1-SYNTHETIC"
+RULE_VERSION = "aml-calcs-0.2-SYNTHETIC"
 CENT = Decimal("0.01")
 
 
 def fmt(amount: Decimal) -> str:
-    return str(amount.quantize(CENT, rounding=ROUND_HALF_EVEN))
+    """Use at least two decimal places without discarding meaningful fractions."""
+    exponent = amount.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent < -18:
+        raise ValueError("amount must be finite with no more than 18 fractional digits")
+    cents = amount.quantize(CENT, rounding=ROUND_HALF_EVEN)
+    return str(cents) if cents == amount else format(amount, "f")
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,52 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from finagent.domain.aml_calculations import Threshold, compute
+import pytest
+
+from finagent.agents.providers import _aml
+from finagent.domain.aml_calculations import RULE_VERSION, Threshold, compute, fmt
+
+
+def test_three_decimal_currency_totals_are_not_rounded_to_cents() -> None:
+    items = [
+        {
+            "source_transaction_id": "kwd-1",
+            "amount": "1.001",
+            "currency": "KWD",
+            "direction": "CREDIT",
+            "status": "POSTED",
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        },
+        {
+            "source_transaction_id": "kwd-2",
+            "amount": "0.002",
+            "currency": "KWD",
+            "direction": "CREDIT",
+            "status": "POSTED",
+            "channel": "TRANSFER",
+            "value_date": "2026-09-15",
+        },
+    ]
+    result = compute(
+        items,
+        threshold=Threshold(Decimal("10.000"), "KWD", Decimal("10")),
+        window_start=datetime(2026, 9, 15, tzinfo=UTC),
+        window_end=datetime(2026, 9, 16, tzinfo=UTC),
+        expected_turnover=None,
+    )
+    assert result.values["posted_credit_total_KWD"].value == "1.003"
+    assert result.values["posted_credit_total_KWD"].rule_id == "posted-credit-total"
+    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.2-SYNTHETIC"
+    draft = _aml({"facts": {"calculations": result.as_dict()}, "evidence": {}})
+    finding = next(item for item in draft["findings"] if item["claim_id"] == "aml-posted_credit_total_KWD")
+    assert finding["value"] == "1.003"
+    assert "KWD 1.003" in finding["claim"]
+
+
+def test_amount_format_rejects_excessive_fractional_precision() -> None:
+    with pytest.raises(ValueError, match="no more than 18 fractional digits"):
+        fmt(Decimal("0.0000000000000000001"))
 
 
 def test_posted_totals_reconcile_with_currency_status_and_band_boundaries() -> None:
