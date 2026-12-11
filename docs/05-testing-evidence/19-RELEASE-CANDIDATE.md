@@ -34,7 +34,7 @@ published nor signed. Later changes, including restore protection, were tested s
 
 The finalized local synthetic example used separate analyst, reviewer and supervisor identities. Its two older documents remain quarantined after recorded supervisor reviews; separate parsed synthetic evidence was selected. The report is a historical snapshot, not a regulatory filing, and document authenticity remains unverified. The public Render preview is browser-only, with no live account authentication, saved decisions, connected case data or live AI.
 
-Transaction calculations show posted credits and debits as separate gross directional
+Transaction calculations show posted credits and debits as separate directional
 totals. The source contract does not model refund relationships, so no refund netting
 is inferred. Negative amounts are included as supplied; when present, the calculation
 discloses that their source sign and direction conventions require review. These
