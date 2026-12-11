@@ -8,6 +8,10 @@ Use a clean checkout of the candidate revision. The [README setup](../../README.
 
 ## Evidence and limitations
 
+[CI run #217](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/48772255085) passed all seven jobs for revision `7df1c43f1773ffc57122a7381e0574c2479d1627`: 35 synthetic browser tests passed; 345 release-blocker tests passed (532 deselected); 832 full-suite tests passed (45 deselected); the generated evidence recorded zero skips; and all 85 selected security-control mutations were caught. Each test suite reported one warning. Images were built but not published or signed. These results apply to that revision; consult the PR for later changes.
+
+The browser acceptance job in [run #214](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/48766638140) failed intermittently when the Evidence navigation did not complete within the assertion timeout. The same browser suite passed in run #215, and focused local Windows repetitions passed. The cause remains unknown. Revision `7df1c43f1773ffc57122a7381e0574c2479d1627` added a trace on failure for that synthetic test; an intentionally induced failure in an isolated copy verified trace creation. Such traces may contain synthetic session details and are for the synthetic environment only.
+
 [CI run #184](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/48735894027)
 passed all seven jobs for revision `f16b3420199786c7e4e99e8e61641e7bab65b099`:
 345 release-blocker tests passed (522 deselected), 826 full-suite tests passed
