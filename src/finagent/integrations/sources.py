@@ -206,6 +206,7 @@ class TransactionConnector(_Base):
             raise ConnectorError(ErrorKind.INVALID_REQUEST, self._c.source)
         seen: dict[str, Transaction] = {}
         fetched = pages = 0
+        conflicting_duplicate = False
         cursor: str | None = None
         reported, as_ofs, schema, cursor_done = 0, [], "1.0", False
         last_body: dict[str, Any] = {}
@@ -230,13 +231,19 @@ class TransactionConnector(_Base):
             for raw in body.get("items", []):
                 tx = self._parse(Transaction, raw)
                 fetched += 1
-                seen.setdefault(tx.source_transaction_id, tx)  # dedupe re-sent items, keep first
+                previous = seen.get(tx.source_transaction_id)
+                if previous is not None and previous != tx:
+                    conflicting_duplicate = True
+                else:
+                    seen.setdefault(tx.source_transaction_id, tx)  # dedupe identical re-sent items
             cursor = body.get("next_cursor")
             if not cursor:
                 cursor_done = True
                 break
         items = sorted(seen.values(), key=lambda t: (t.booking_time, t.source_transaction_id))
         reasons: list[str] = []
+        if conflicting_duplicate:
+            reasons.append("conflicting_duplicate_transaction_id")
         if not cursor_done:
             reasons.append("page_limit_reached_before_cursor_end")
         if len(items) != reported:
