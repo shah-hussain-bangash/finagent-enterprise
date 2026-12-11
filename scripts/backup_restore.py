@@ -29,7 +29,8 @@ def _run(argv: list[str], **kw: Any) -> None:
 def backup() -> Path:
     out = ROOT / "var" / "backups" / f"finagent-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.dump"
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("wb") as fh:
+    # Fail closed if two backups choose the same timestamp; never replace an earlier dump.
+    with out.open("xb") as fh:
         _run([*DOCKER, "pg_dump", "-U", "finagent", "-Fc", "finagent"], stdout=fh)
     print(f"backup written: {out} ({out.stat().st_size} bytes)")
     return out

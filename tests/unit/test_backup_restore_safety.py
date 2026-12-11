@@ -8,6 +8,18 @@ import pytest
 from scripts import backup_restore
 
 
+def test_backup_does_not_overwrite_an_existing_dump() -> None:
+    with (
+        patch.object(Path, "mkdir"),
+        patch.object(Path, "open", side_effect=FileExistsError) as open_dump,
+        patch.object(backup_restore, "_run") as run,
+        pytest.raises(FileExistsError),
+    ):
+        backup_restore.backup()
+    assert open_dump.call_args.args == ("xb",)
+    run.assert_not_called()
+
+
 def test_existing_target_is_never_dropped_or_restored() -> None:
     with (
         patch.object(Path, "is_file", return_value=True),

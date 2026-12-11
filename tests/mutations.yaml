@@ -339,6 +339,13 @@
   replace: "    _run([*psql, f'DROP DATABASE IF EXISTS \"{target}\"'])\n    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
   tests: [tests/unit/test_backup_restore_safety.py::test_existing_target_is_never_dropped_or_restored]
 
+- id: backup-must-not-overwrite
+  control: backup never replaces an existing dump
+  file: scripts/backup_restore.py
+  find: '    with out.open("xb") as fh:'
+  replace: '    with out.open("wb") as fh:'
+  tests: [tests/unit/test_backup_restore_safety.py::test_backup_does_not_overwrite_an_existing_dump]
+
 - id: retry-only-transient
   control: permanent connector errors are never retried
   file: src/finagent/integrations/resilience.py

@@ -7,7 +7,9 @@ RPO/RTO are OPEN (SEC-D09); PROPOSED 4 h / 15 min. Nothing here has been exercis
   Storage versioning + soft delete (Terraform). Key Vault soft delete + purge protection.
 - **Local:** `python scripts/backup_restore.py backup` writes `var/backups/finagent-<utc>.dump`
   (pg_dump custom format via the compose `postgres` container). Blob objects are encrypted with the
-  data key; back up `var/blobs` together with the dump and keep the key separately.
+  data key; back up `var/blobs` together with the dump and keep the key separately. The helper
+  refuses to overwrite a dump with the same timestamp; a failed dump must not be treated as a
+  verified backup.
 
 ## Restore (local, disposable target only)
 The helper refuses protected or invalid target names and relies on PostgreSQL `CREATE DATABASE`
