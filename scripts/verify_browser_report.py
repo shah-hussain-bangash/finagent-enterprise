@@ -39,6 +39,10 @@ EXPECTED = {
         "tests.browser.test_workspace_mobile_navigation",
         "test_mobile_sidebar_is_hidden_until_opened_and_escape_returns_focus",
     ),
+    (
+        "tests.browser.test_workspace_mobile_navigation",
+        "test_mobile_keyboard_opens_case_document_and_approval_previews",
+    ),
     ("tests.browser.test_workspace_table_keyboard", "test_transaction_table_scrolls_with_keyboard_on_mobile"),
     ("tests.browser.test_narrow_queue_keyboard", "test_narrow_queue_filter_reached_by_keyboard[analyst]"),
     ("tests.browser.test_narrow_queue_keyboard", "test_narrow_queue_filter_reached_by_keyboard[reviewer]"),
