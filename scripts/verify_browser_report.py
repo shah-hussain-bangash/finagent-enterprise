@@ -16,6 +16,7 @@ EXPECTED = {
         "test_expired_report_edit_keeps_unsaved_text[report_edit_auth_expired]",
     ),
     ("tests.browser.test_ui_journey", "test_case_page_is_restored_after_synthetic_sign_in"),
+    ("tests.browser.test_ui_journey", "test_alert_inbox_context_survives_case_sign_in"),
     ("tests.browser.test_ui_journey", "test_workspace_case_is_restored_after_synthetic_sign_in"),
     ("tests.browser.test_ui_journey", "test_workspace_snapshot_selection_is_restored_after_sign_in"),
     ("tests.browser.test_ui_journey", "test_historical_report_version_is_restored_after_sign_in"),
