@@ -26,6 +26,13 @@ if (-not $PSBoundParameters.ContainsKey('ApiPort') -and $envSettings.FINAGENT_AP
 if (-not $PSBoundParameters.ContainsKey('WebPort') -and $envSettings.FINAGENT_WEB_HOST_PORT) {
     $WebPort = [int]$envSettings.FINAGENT_WEB_HOST_PORT
 }
+if ($PSBoundParameters.ContainsKey('WebPort') -and $envSettings.FINAGENT_WEB_ORIGIN) {
+    try { $configuredOrigin = [uri]$envSettings.FINAGENT_WEB_ORIGIN }
+    catch { throw "FINAGENT_WEB_ORIGIN is invalid. Check the local configuration before starting." }
+    if (-not $configuredOrigin.IsAbsoluteUri -or $configuredOrigin.Port -ne $WebPort) {
+        throw "WebPort does not match FINAGENT_WEB_ORIGIN. Update the local origin configuration or use its existing port. No services were started."
+    }
+}
 $mockBankPort = if ($envSettings.FINAGENT_MOCKBANK_HOST_PORT) { [int]$envSettings.FINAGENT_MOCKBANK_HOST_PORT } else { 8100 }
 # Migrations and Compose must use the same checkout configuration as child services.
 foreach ($key in $envSettings.Keys) { Set-Item -Path ('env:' + $key) -Value $envSettings[$key] }
