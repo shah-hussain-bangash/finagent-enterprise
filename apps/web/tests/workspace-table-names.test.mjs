@@ -35,6 +35,14 @@ test("the preview security view remains reachable from workspace navigation", ()
   assert.match(render("Security"), /Security/);
 });
 
+test("workspace navigation includes the case, document and approval previews", () => {
+  const html = render("Dashboard");
+  const navigation = html.match(/<aside[^>]*aria-label="Workspace navigation"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  for (const name of ["Cases", "Documents", "Approvals"]) {
+    assert.ok(navigation.includes(`<span>${name}</span>`), `Missing navigation entry: ${name}`);
+  }
+});
+
 for (const [view, tableName] of [
   ["Cases", "Sample case list"],
   ["AI evaluation lab", "Sample evaluation results"],
