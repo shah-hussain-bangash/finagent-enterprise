@@ -46,6 +46,9 @@ jobs:
       - run: pip install -c requirements.lock -e ".[dev]"
       - run: python scripts/tasks.py lint typecheck
       - run: python -m pytest tests/unit
+      - name: Check local Windows web-origin configuration
+        shell: pwsh
+        run: ./tests/windows/test-start-dev-origin.ps1
       - name: OpenAPI and event-contract drift
         run: |
           python scripts/export_openapi.py > /tmp/openapi.json
