@@ -2,8 +2,8 @@
 
 No retention period is assumed. Each record class has a rule that stays NOT_SET until the owner
 approves a period; `evaluate` is a DRY RUN that lists what an APPROVED rule would make eligible,
-excluding every case under an active legal hold. Executing deletion is deliberately NOT implemented
-in Release 1: it is blocked until periods, methods and backup treatment are approved (honest gap).
+excluding every case under an active legal hold. Separate document and evidence deletion paths exist
+behind a disabled-by-default execution setting; case-note deletion is not implemented.
 """
 
 from __future__ import annotations
@@ -13,12 +13,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
-from sqlalchemy import and_, exists, select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.orm import Session
 
 from finagent.core.errors import AppError, ErrorCode, not_found
 from finagent.database.models import (
     Case,
+    CaseNote,
+    CaseNotePayload,
     Document,
     DocumentExtraction,
     DocumentExtractionPayload,
@@ -37,6 +39,7 @@ from finagent.services.case_service.queries import load_scoped_case
 
 RECORD_CLASSES = (
     ("case_record", "CASE_COMPLETED_OR_CANCELLED", "logical-delete+purge-content"),
+    ("case_notes", "CASE_COMPLETED_OR_CANCELLED", "not-implemented"),
     ("document_content", "CASE_COMPLETED_OR_CANCELLED", "blob-purge"),
     ("evidence_and_snapshots", "CASE_COMPLETED_OR_CANCELLED", "purge-content-keep-hashes"),
     ("reports_and_decisions", "CASE_COMPLETED_OR_CANCELLED", "retain-until-approved-period"),
@@ -61,7 +64,11 @@ def ensure_rules(session: Session, tenant_id: uuid.UUID) -> None:
                     deletion_method=method,
                     owner_role="Compliance (OPEN: SEC-D05)",
                     status="NOT_SET",
-                    note="No period assumed (DEC-05); deletion disabled",
+                    note=(
+                        "No period assumed (DEC-05); note-content retention and deletion are not implemented"
+                        if record_class == "case_notes"
+                        else "No period assumed (DEC-05); deletion disabled"
+                    ),
                 )
             )
     session.flush()
@@ -130,6 +137,121 @@ def evaluate(session: Session, ctx: PrincipalContext) -> dict[str, Any]:
     return result
 
 
+def evaluate_case_notes(session: Session, ctx: PrincipalContext) -> dict[str, Any]:
+    """Preview eligible note payload counts; never execute deletion."""
+    require(ctx, Permission.TENANT_ADMIN)
+    ensure_rules(session, ctx.tenant_id)
+    rule = session.scalar(
+        select(RetentionRule).where(
+            RetentionRule.tenant_id == ctx.tenant_id, RetentionRule.record_class == "case_notes"
+        )
+    )
+    evaluated_at = datetime.now(UTC)
+    result: dict[str, Any] = {
+        "record_class": "case_notes",
+        "dry_run": True,
+        "deletion_executed": False,
+        "eligible_cases": 0,
+        "held_cases": 0,
+        "eligible_payloads": 0,
+        "evaluated_at": evaluated_at.isoformat(),
+        "retention_days": None,
+        "cutoff": None,
+    }
+    if rule is None or rule.status != "APPROVED" or rule.retention_days is None:
+        result["reason"] = "No approved case-notes retention period; no eligibility is calculated."
+    else:
+        cutoff = evaluated_at - timedelta(days=rule.retention_days)
+        result["retention_days"] = rule.retention_days
+        result["cutoff"] = cutoff.isoformat()
+        held = exists().where(
+            LegalHold.tenant_id == Case.tenant_id,
+            LegalHold.case_id == Case.id,
+            LegalHold.released_at.is_(None),
+        )
+        has_payload = exists().where(
+            CaseNote.tenant_id == Case.tenant_id,
+            CaseNote.case_id == Case.id,
+            CaseNotePayload.tenant_id == CaseNote.tenant_id,
+            CaseNotePayload.note_id == CaseNote.id,
+        )
+        base = and_(
+            Case.tenant_id == ctx.tenant_id,
+            Case.status.in_(("COMPLETED", "CANCELLED")),
+            Case.status_changed_at < cutoff,
+        )
+        result["eligible_cases"] = (
+            session.scalar(select(func.count()).select_from(Case).where(base, has_payload, ~held)) or 0
+        )
+        result["held_cases"] = (
+            session.scalar(select(func.count()).select_from(Case).where(base, has_payload, held)) or 0
+        )
+        result["eligible_payloads"] = (
+            session.scalar(
+                select(func.count())
+                .select_from(CaseNotePayload)
+                .join(
+                    CaseNote,
+                    and_(
+                        CaseNote.tenant_id == CaseNotePayload.tenant_id,
+                        CaseNote.id == CaseNotePayload.note_id,
+                    ),
+                )
+                .join(Case, and_(Case.tenant_id == CaseNote.tenant_id, Case.id == CaseNote.case_id))
+                .where(base, ~held)
+            )
+            or 0
+        )
+    audit.record(
+        session,
+        tenant_id=ctx.tenant_id,
+        action="RETENTION_CASE_NOTES_EVALUATED",
+        object_type="retention",
+        object_id=None,
+        outcome="SUCCESS",
+        actor_principal_id=ctx.principal_id,
+        actor_kind=ctx.kind.value,
+        details={
+            "dry_run": True,
+            "eligible_cases": result["eligible_cases"],
+            "held_cases": result["held_cases"],
+            "eligible_payloads": result["eligible_payloads"],
+        },
+    )
+    return result
+
+
+def _execution_cases(session: Session, tenant_id: uuid.UUID, cutoff: datetime) -> tuple[list[Case], int]:
+    """Serialize hold creation and recheck holds after taking case locks (READ COMMITTED)."""
+    candidates = session.scalars(
+        select(Case)
+        .where(
+            Case.tenant_id == tenant_id,
+            Case.status.in_(("COMPLETED", "CANCELLED")),
+            Case.status_changed_at < cutoff,
+        )
+        .order_by(Case.id)
+        .with_for_update()
+    ).all()
+    eligible: list[Case] = []
+    held_count = 0
+    for case in candidates:
+        held = session.scalar(
+            select(LegalHold.id)
+            .where(
+                LegalHold.tenant_id == tenant_id,
+                LegalHold.case_id == case.id,
+                LegalHold.released_at.is_(None),
+            )
+            .limit(1)
+        )
+        if held is None:
+            eligible.append(case)
+        else:
+            held_count += 1
+    return eligible, held_count
+
+
 def execute_document_content(
     session: Session,
     ctx: PrincipalContext,
@@ -164,21 +286,7 @@ def execute_document_content(
 
     cutoff = datetime.now(UTC) - timedelta(days=rule.retention_days)
 
-    held = exists().where(
-        LegalHold.tenant_id == Case.tenant_id,
-        LegalHold.case_id == Case.id,
-        LegalHold.released_at.is_(None),
-    )
-
-    base = and_(
-        Case.tenant_id == ctx.tenant_id,
-        Case.status.in_(("COMPLETED", "CANCELLED")),
-        Case.status_changed_at < cutoff,
-    )
-
-    held_ids = list(session.scalars(select(Case.id).where(base, held)))
-
-    cases = session.scalars(select(Case).where(base, ~held).order_by(Case.id).with_for_update()).all()
+    cases, held_count = _execution_cases(session, ctx.tenant_id, cutoff)
 
     totals = {
         "cases_processed": 0,
@@ -219,9 +327,10 @@ def execute_document_content(
 
             for version in versions:
                 if version.storage_key is not None:
-                    # BlobStore.delete is idempotent. Delete external bytes
-                    # before clearing the database pointer. If the DB
-                    # transaction later fails, a retry safely repeats delete.
+                    # Blob deletion is outside the DB transaction. A DB rollback
+                    # cannot restore bytes or preserve this transaction's audit.
+                    # Retrying is idempotent but is not atomic recovery; see the
+                    # backup/restore runbook before enabling execution.
                     store.delete(version.storage_key)
                     version.storage_key = None
                     case_blobs += 1
@@ -315,7 +424,7 @@ def execute_document_content(
         "record_class": "document_content",
         "deletion_executed": deletion_executed,
         "eligible": len(cases),
-        "held": len(held_ids),
+        "held": held_count,
         **totals,
     }
 
@@ -355,38 +464,7 @@ def execute_evidence_and_snapshots(
         days=rule.retention_days,
     )
 
-    held = exists().where(
-        LegalHold.tenant_id == Case.tenant_id,
-        LegalHold.case_id == Case.id,
-        LegalHold.released_at.is_(None),
-    )
-
-    base = and_(
-        Case.tenant_id == ctx.tenant_id,
-        Case.status.in_(("COMPLETED", "CANCELLED")),
-        Case.status_changed_at < cutoff,
-    )
-
-    held_ids = list(
-        session.scalars(
-            select(Case.id).where(
-                base,
-                held,
-            )
-        )
-    )
-
-    cases = list(
-        session.scalars(
-            select(Case)
-            .where(
-                base,
-                ~held,
-            )
-            .order_by(Case.id)
-            .with_for_update()
-        )
-    )
+    cases, held_count = _execution_cases(session, ctx.tenant_id, cutoff)
 
     payloads_purged = 0
     cases_processed = 0
@@ -449,7 +527,7 @@ def execute_evidence_and_snapshots(
         "record_class": "evidence_and_snapshots",
         "deletion_executed": payloads_purged > 0,
         "eligible": len(cases),
-        "held": len(held_ids),
+        "held": held_count,
         "cases_processed": cases_processed,
         "payloads_purged": payloads_purged,
         "evidence_metadata_preserved": True,
@@ -485,7 +563,9 @@ def _hold_view(h: LegalHold) -> dict[str, Any]:
 
 def place_hold(session: Session, ctx: PrincipalContext, body: HoldRequest) -> dict[str, Any]:
     require(ctx, Permission.TENANT_ADMIN)  # MFA step-up
-    case = session.scalar(select(Case).where(Case.tenant_id == ctx.tenant_id, Case.id == body.case_id))
+    case = session.scalar(
+        select(Case).where(Case.tenant_id == ctx.tenant_id, Case.id == body.case_id).with_for_update()
+    )
     if case is None:
         raise not_found()
     hold = LegalHold(tenant_id=ctx.tenant_id, case_id=case.id, reason=body.reason, placed_by=ctx.principal_id)

@@ -9,8 +9,10 @@ import base64
 import hashlib
 import hmac
 import json
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,6 +20,8 @@ from sqlalchemy import delete, select, text, update
 
 from finagent.database.models import (
     AuditEvent,
+    CaseNote,
+    CaseNotePayload,
     Document,
     DocumentExtraction,
     DocumentExtractionPayload,
@@ -31,14 +35,17 @@ from finagent.database.models import (
 )
 from finagent.database.seeds import sid
 from finagent.database.session import session_factory, transaction
+from finagent.documents.extraction import typed_field
+from finagent.documents.ocr import TesseractOcrProvider
 from finagent.documents.runtime import sandbox_config
 from finagent.integrations.factory import ConnectorFactory
 from finagent.integrations.tool_gateway.gateway import ExecutionContext, ToolGateway
 from finagent.security.authentication.resolver import resolve_principal_by_id
-from finagent.services.document_service.processing import ProcessingConfig, process_pending
+from finagent.services.document_service.processing import ProcessingConfig, _commit, claim, process_pending
 from finagent.services.evidence_service.gathering import gather_case_evidence, process_case_documents
 from finagent.services.evidence_service.items import EvidenceInput, current_items, record_item
 from finagent.services.evidence_service.snapshots import create_snapshot
+from finagent.services.review_service.review import snapshot_drift
 from tests import doc_fixtures as fx
 from tests.helpers import assigned_analyst, audit_actions, ingest, principal, scalar_count, subject
 
@@ -80,6 +87,139 @@ def case(client: Any, token: Any) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------ ingestion and processing
+def test_document_type_correction_preserves_original_and_checks_version(
+    client, token, settings, case
+) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    response = upload(
+        client, token, analyst, case_id, fx.cheque_pdf(), doc_type="PASSPORT", filename="synthetic.pdf"
+    )
+    assert response.status_code == 201
+    doc = response.json()
+    assert process(client, settings)[0][1] == "PARSED"
+    current = client.get(f"/api/v1/documents/{doc['document_id']}", headers=token(analyst)).json()
+    body = {
+        "document_type": "CHEQUE",
+        "expected_record_version": current["record_version"],
+        "reason": "Correct synthetic cheque classification",
+    }
+    cross_tenant = client.post(
+        f"/api/v1/documents/{doc['document_id']}/type-correction",
+        json=body,
+        headers=token(subject("b", "analyst1")),
+    )
+    assert cross_tenant.status_code == 404
+    forbidden = client.post(
+        f"/api/v1/documents/{doc['document_id']}/type-correction",
+        json=body,
+        headers=token(subject("a", "reviewer1")),
+    )
+    assert forbidden.status_code == 403
+    corrected = client.post(
+        f"/api/v1/documents/{doc['document_id']}/type-correction", json=body, headers=token(analyst)
+    )
+    assert corrected.status_code == 201, corrected.text
+    updated = corrected.json()
+    assert updated["document_type"] == "CHEQUE" and updated["current_version_no"] == 2
+    assert (
+        len(updated["versions"]) == 2 and updated["versions"][0]["sha256"] == updated["versions"][1]["sha256"]
+    )
+    assert (
+        client.post(
+            f"/api/v1/documents/{doc['document_id']}/type-correction", json=body, headers=token(analyst)
+        ).status_code
+        == 409
+    )
+    assert process(client, settings)[0][1] == "PARSED"
+    checked = client.get(f"/api/v1/documents/{doc['document_id']}", headers=token(analyst)).json()
+    assert any(f["field_key"] == "cheque_number" and f["value"] == "DEMO-1234" for f in checked["fields"])
+    assert "DOCUMENT_TYPE_CORRECTED" in audit_actions(
+        settings.database_url.get_secret_value(), case_id=case_id
+    )
+
+
+def test_document_only_processing_leaves_other_documents_pending(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    first = upload(client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="one.pdf")
+    second = upload(client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="two.pdf")
+    assert first.status_code == second.status_code == 201
+    target, other = first.json(), second.json()
+    factory = session_factory(settings.database_url.get_secret_value())
+    cfg = ProcessingConfig(sandbox_config(settings), settings.document_max_attempts)
+    results = process_pending(
+        factory, client.app.state.document_ports.store, cfg, document_id=uuid.UUID(target["document_id"])
+    )
+    assert results == [(target["versions"][0]["version_id"], "PARSED")]
+    other_result = client.get(f"/api/v1/documents/{other['document_id']}", headers=token(analyst))
+    assert other_result.status_code == 200 and other_result.json()["status"] == "STORED"
+
+
+def test_synthetic_scanned_cheque_ocr_to_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    if not shutil.which("tesseract") or not shutil.which("pdftoppm"):
+        pytest.skip("Local Tesseract and pdftoppm are required; OCR was not run")
+    case_id, analyst = case
+    sample = (Path(__file__).parents[1] / "fixtures" / "synthetic-scanned-cheque.pdf").read_bytes()
+    response = upload(client, token, analyst, case_id, sample, doc_type="CHEQUE", filename="scanned.pdf")
+    assert response.status_code == 201, response.text
+    doc = response.json()
+    cfg = ProcessingConfig(
+        sandbox_config(settings), settings.document_max_attempts, ocr=TesseractOcrProvider()
+    )
+    factory = session_factory(settings.database_url.get_secret_value())
+    assert process_pending(factory, client.app.state.document_ports.store, cfg) == [
+        (doc["versions"][0]["version_id"], "PARSED")
+    ]
+    result = client.get(f"/api/v1/documents/{doc['document_id']}", headers=token(analyst))
+    assert result.status_code == 200
+    fields = {field["field_key"]: field for field in result.json()["fields"]}
+    assert fields["cheque_number"]["value"] == "DEMO-1234"
+    assert fields["cheque_amount"]["value"] == "AED 100.00"
+    assert all(field["validation_status"] == "UNVERIFIED" and field["page"] == 1 for field in fields.values())
+    with transaction(factory) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "DOCUMENT_EXTRACTION",
+                EvidenceItem.source_ref == doc["document_id"],
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+
+
+def test_synthetic_cheque_upload_processing_and_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    rejected = upload(
+        client, token, analyst, case_id, fx.statement_csv(), doc_type="CHEQUE", ctype="text/csv"
+    )
+    assert rejected.status_code == 415
+    response = upload(
+        client, token, analyst, case_id, fx.cheque_pdf(), doc_type="CHEQUE", filename="cheque.pdf"
+    )
+    assert response.status_code == 201, response.text
+    document = response.json()
+    assert process(client, settings) == [(document["versions"][0]["version_id"], "PARSED")]
+    reviewed = client.get(f"/api/v1/documents/{document['document_id']}", headers=token(analyst))
+    assert reviewed.status_code == 200
+    body = reviewed.json()
+    assert body["status"] == "PARSED"
+    fields = {field["field_key"]: field for field in body["fields"]}
+    assert fields["cheque_number"]["value"] == "DEMO-1234"
+    assert fields["cheque_amount"]["currency"] == "AED"
+    assert fields["payee"]["value"] == "Synthetic Person"
+    assert all(field["page"] == 1 for field in fields.values())
+    with transaction(session_factory(settings.database_url.get_secret_value())) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "DOCUMENT_EXTRACTION",
+                EvidenceItem.source_ref == document["document_id"],
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+
+
 @pytest.mark.req("FR-013", "FR-014", "AER-017", "DIR-014", "FR-036")
 def test_upload_scan_parse_with_provenance(client, token, settings, db_url, case) -> None:  # type: ignore[no-untyped-def]
     case_id, analyst = case
@@ -177,6 +317,619 @@ def test_upload_is_idempotent_and_conflicts_on_changed_payload(client, token, db
     assert changed.status_code == 409 and changed.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
 
 
+def test_older_document_worker_cannot_replace_newer_pending_evidence(client, token, settings, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    first = upload(client, token, analyst, case_id, fx.passport_pdf()).json()
+    document_id = first["document_id"]
+    factory = session_factory(settings.database_url.get_secret_value())
+    cfg = ProcessingConfig(sandbox_config(settings), settings.document_max_attempts)
+    claimed = claim(factory, cfg, limit=1)
+    assert len(claimed) == 1
+    old_version, attempt = claimed[0]
+    assert str(old_version) == first["versions"][0]["version_id"]
+    new = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        content=fx.passport_pdf(name="Updated"),
+        headers={**token(analyst), "Content-Type": PDF, "Idempotency-Key": f"v-{uuid.uuid4()}"},
+    )
+    assert new.status_code == 201, new.text
+
+    def current_document_evidence():  # type: ignore[no-untyped-def]
+        response = client.get(f"/api/v1/cases/{case_id}/evidence", headers=token(analyst))
+        assert response.status_code == 200, response.text
+        return next(item for item in response.json()["items"] if item["source_ref"] == document_id)
+
+    pending = current_document_evidence()
+    assert pending["content"]["version_no"] == 2
+    assert pending["content"]["status"] == "STORED"
+    assert pending["completeness"] == "INCOMPLETE"
+    assert (
+        _commit(
+            factory, cfg, old_version, attempt, {"status": "PARSED", "parser": "synthetic", "segments": []}
+        )
+        == "PARSED"
+    )
+    after_old_worker = current_document_evidence()
+    assert after_old_worker["evidence_item_id"] == pending["evidence_item_id"]
+    assert after_old_worker["content"]["version_no"] == 2
+    assert after_old_worker["content"]["status"] == "STORED"
+
+
+def test_new_version_blocks_corrections_to_previous_fields_and_scopes_segments(
+    client, token, settings, case, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    first = upload(client, token, analyst, case_id, fx.passport_pdf()).json()
+    document_id = first["document_id"]
+    factory = session_factory(settings.database_url.get_secret_value())
+    cfg = ProcessingConfig(sandbox_config(settings), settings.document_max_attempts)
+    version_id, attempt = claim(factory, cfg, limit=1)[0]
+    monkeypatch.setattr(
+        "finagent.services.document_service.processing.extract",
+        lambda *_: [typed_field("full_name", "Synthetic Name", {"page": 1})],
+    )
+    assert (
+        _commit(
+            factory,
+            cfg,
+            version_id,
+            attempt,
+            {
+                "status": "PARSED",
+                "parser": "synthetic",
+                "segments": [{"page": 1, "text": "Sample"}],
+            },
+        )
+        == "PARSED"
+    )
+    version_url = f"/api/v1/documents/{document_id}/versions/{version_id}/segments"
+    segments = client.get(version_url, params={"limit": 1}, headers=token(analyst))
+    assert segments.status_code == 200, segments.text
+    assert segments.json()["items"] == [{"page": 1, "text": "Sample"}]
+    assert client.get(version_url, headers=token(subject("a", "reviewer1"))).status_code == 404
+    before = client.get(f"/api/v1/documents/{document_id}", headers=token(analyst)).json()
+    field = before["fields"][0]
+    assert field["from_current_version"] is True
+    new = client.post(
+        f"/api/v1/documents/{document_id}/versions",
+        content=fx.passport_pdf(name="Updated"),
+        headers={**token(analyst), "Content-Type": PDF, "Idempotency-Key": f"v-{uuid.uuid4()}"},
+    )
+    assert new.status_code == 201, new.text
+    after = client.get(f"/api/v1/documents/{document_id}", headers=token(analyst)).json()
+    assert after["fields"][0]["from_current_version"] is False
+    correction = client.post(
+        f"/api/v1/documents/{document_id}/fields/{field['field_id']}/correction",
+        json={"value": "Updated Name", "reason": "Synthetic source verification"},
+        headers=token(analyst),
+    )
+    assert correction.status_code == 409, correction.text
+    assert correction.json()["error"]["code"] == "VERSION_CONFLICT"
+
+
+def test_document_list_filters_and_pages_stay_within_case_scope(client, token, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    first = upload(client, token, analyst, case_id, fx.passport_pdf(), doc_type="PASSPORT")
+    second = upload(client, token, analyst, case_id, fx.passport_pdf(name="Second"), doc_type="PASSPORT")
+    other = upload(client, token, analyst, case_id, fx.passport_pdf(), doc_type="OTHER")
+    assert first.status_code == second.status_code == other.status_code == 201
+    url = f"/api/v1/cases/{case_id}/documents"
+    params = {"limit": 1, "offset": 0, "status": "STORED", "document_type": "PASSPORT"}
+    first_page = client.get(url, params=params, headers=token(analyst))
+    assert first_page.status_code == 200, first_page.text
+    body = first_page.json()
+    assert body["applied_pagination"] == {"limit": 1, "offset": 0}
+    assert body["applied_filters"] == {"status": "STORED", "document_type": "PASSPORT"}
+    assert body["items"][0]["document_id"] == first.json()["document_id"]
+    assert body["next_offset"] == 1
+    second_page = client.get(url, params={**params, "offset": 1}, headers=token(analyst)).json()
+    assert second_page["items"][0]["document_id"] == second.json()["document_id"]
+    assert second_page["next_offset"] is None
+    assert client.get(url, params=params, headers=token(subject("a", "reviewer1"))).status_code == 404
+
+
+def test_case_note_search_is_scoped_literal_and_audited_without_query(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    url = f"/api/v1/cases/{case_id}/notes"
+    for body in ("Synthetic 100%_ rationale", "Synthetic 100xy rationale"):
+        response = client.post(url, json={"note_id": str(uuid.uuid4()), "body": body}, headers=token(analyst))
+        assert response.status_code == 201, response.text
+    search = f"{url}/search"
+    result = client.post(search, json={"query": "100%_"}, headers=token(analyst))
+    assert result.status_code == 200, result.text
+    assert [item["body"] for item in result.json()["items"]] == ["Synthetic 100%_ rationale"]
+    assert result.json()["limited"] is False
+    other = subject("a", "analyst2") if analyst == subject("a", "analyst1") else subject("a", "analyst1")
+    assert client.post(search, json={"query": "100%_"}, headers=token(other)).status_code == 404
+    assert (
+        client.post(search, json={"query": "100%_"}, headers=token(subject("a", "auditor1"))).status_code
+        == 403
+    )
+    assert client.post(search, json={"query": "ab"}, headers=token(analyst)).status_code == 400
+    with transaction(session_factory(db_url)) as session:
+        event = session.scalar(
+            select(AuditEvent).where(
+                AuditEvent.case_id == uuid.UUID(case_id), AuditEvent.action == "CASE_NOTES_SEARCHED"
+            )
+        )
+        assert event is not None
+        assert event.details == {"returned_count": 1, "limited": False}
+        assert "100%_" not in json.dumps(event.details)
+
+
+def test_case_notes_are_scoped_idempotent_and_audited_without_body(
+    client, token, db_url, app_db_url, case
+) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    url = f"/api/v1/cases/{case_id}/notes"
+    note = {"note_id": str(uuid.uuid4()), "body": "Synthetic analyst rationale"}
+    first = client.post(url, json=note, headers=token(analyst))
+    assert first.status_code == 201, first.text
+    assert client.post(url, json=note, headers=token(analyst)).json() == first.json()
+    conflict = client.post(url, json={**note, "body": "Different content"}, headers=token(analyst))
+    assert conflict.status_code == 409
+    listing = client.get(url, headers=token(analyst))
+    assert listing.status_code == 200 and listing.json()["items"][0]["body"] == note["body"]
+    assert client.get(url, headers=token(subject("a", "reviewer1"))).status_code == 404
+    assert (
+        client.get(
+            f"/api/v1/cases/{uuid.uuid4()}/notes", headers=token(subject("a", "reviewer1"))
+        ).status_code
+        == 404
+    )
+    assert client.post(url, json=note, headers=token(subject("a", "reviewer1"))).status_code in (403, 404)
+    assert client.get(url, headers=token(subject("a", "auditor1"))).status_code == 403
+    other = subject("a", "analyst2") if analyst == subject("a", "analyst1") else subject("a", "analyst1")
+    assert client.post(url, json=note, headers=token(other)).status_code == 404
+    assert (
+        client.post(f"/api/v1/cases/{uuid.uuid4()}/notes", json=note, headers=token(other)).status_code == 404
+    )
+    with transaction(session_factory(db_url)) as session:
+        events = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.case_id == uuid.UUID(case_id), AuditEvent.action == "CASE_NOTE_ADDED"
+            )
+        ).all()
+        assert len(events) == 1
+        assert note["body"] not in json.dumps(events[0].details)
+        reads = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.case_id == uuid.UUID(case_id), AuditEvent.action == "CASE_NOTES_READ"
+            )
+        ).all()
+        assert len(reads) == 1
+        assert reads[0].details == {"returned_count": 1, "has_more": False}
+        assert note["body"] not in json.dumps(reads[0].details)
+        denials = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == sid("tenant:a"),
+                AuditEvent.action == "CASE_NOTES_READ_DENIED_OR_ABSENT",
+            )
+        ).all()
+        assert len(denials) == 2
+        assert all(
+            event.object_id is None and event.case_id is None and event.outcome == "NOT_FOUND"
+            for event in denials
+        )
+        write_denials = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == sid("tenant:a"),
+                AuditEvent.action == "CASE_NOTE_WRITE_DENIED_OR_ABSENT",
+            )
+        ).all()
+        assert len(write_denials) == 2
+        assert all(
+            event.object_id is None
+            and event.case_id is None
+            and event.outcome == "NOT_FOUND"
+            and note["body"] not in json.dumps(event.details)
+            for event in write_denials
+        )
+        permission_denials = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == sid("tenant:a"), AuditEvent.action == "CASE_NOTES_PERMISSION_DENIED"
+            )
+        ).all()
+        assert {event.details["operation"] for event in permission_denials} == {"read", "write"}
+        assert all(
+            event.object_id is None
+            and event.case_id is None
+            and event.outcome == "FORBIDDEN"
+            and note["body"] not in json.dumps(event.details)
+            for event in permission_denials
+        )
+    for statement in (
+        "UPDATE case_notes SET author_id = author_id WHERE id = :id",
+        "DELETE FROM case_notes WHERE id = :id",
+    ):
+        with (
+            pytest.raises(Exception, match="permission denied"),
+            transaction(session_factory(app_db_url)) as session,
+        ):
+            session.execute(text(statement), {"id": uuid.UUID(note["note_id"])})
+    # Simulate future approved removal as schema owner; replay must not restore the payload.
+    with transaction(session_factory(db_url)) as session:
+        session.execute(delete(CaseNotePayload).where(CaseNotePayload.note_id == uuid.UUID(note["note_id"])))
+    replay = client.post(url, json=note, headers=token(analyst))
+    assert replay.status_code == 409
+    assert client.get(url, headers=token(analyst)).json()["items"][0]["body"] is None
+
+
+def test_case_note_followup_preserves_parent_and_is_case_scoped(client, token, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    url = f"/api/v1/cases/{case_id}/notes"
+    original = {"note_id": str(uuid.uuid4()), "body": "Original synthetic note"}
+    assert client.post(url, json=original, headers=token(analyst)).status_code == 201
+    followup = {
+        "note_id": str(uuid.uuid4()),
+        "body": "Synthetic follow-up",
+        "follow_up_to": original["note_id"],
+    }
+    created = client.post(url, json=followup, headers=token(analyst))
+    assert created.status_code == 201 and created.json()["follow_up_to"] == original["note_id"]
+    assert client.post(url, json=followup, headers=token(analyst)).json() == created.json()
+    assert (
+        client.post(url, json={**followup, "follow_up_to": None}, headers=token(analyst)).status_code == 409
+    )
+    unknown = {"note_id": str(uuid.uuid4()), "body": "Invalid parent", "follow_up_to": str(uuid.uuid4())}
+    assert client.post(url, json=unknown, headers=token(analyst)).status_code == 404
+    records = client.get(url, headers=token(analyst)).json()["items"]
+    assert {item["body"] for item in records} == {original["body"], followup["body"]}
+    selected = client.get(url, params={"at": original["note_id"]}, headers=token(analyst))
+    assert selected.status_code == 200 and selected.json()["items"][0]["note_id"] == original["note_id"]
+    assert client.get(url, params={"at": str(uuid.uuid4())}, headers=token(analyst)).status_code == 404
+    assert (
+        client.get(
+            url, params={"at": original["note_id"], "before": followup["note_id"]}, headers=token(analyst)
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            url, params={"at": original["note_id"]}, headers=token(subject("a", "reviewer1"))
+        ).status_code
+        == 404
+    )
+
+
+def test_case_notes_require_and_audit_configured_step_up(make_client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    details_client = make_client(mfa_step_up_permissions=["case:update"])
+    detail = details_client.get(f"/api/v1/cases/{case_id}", headers=token(analyst, mfa=False))
+    assert detail.status_code == 200 and detail.json()["notes_require_mfa"] is True
+    assert detail.json()["can_add_notes"] is False
+    detail_after_step_up = details_client.get(f"/api/v1/cases/{case_id}", headers=token(analyst, mfa=True))
+    assert detail_after_step_up.json()["can_add_notes"] is True
+    assert detail_after_step_up.json()["notes_require_mfa"] is False
+    client = make_client(mfa_step_up_permissions=["case:read", "case:update"])
+    url = f"/api/v1/cases/{case_id}/notes"
+    note = {"note_id": str(uuid.uuid4()), "body": "Synthetic MFA-protected note"}
+    assert client.get(url, headers=token(analyst, mfa=False)).status_code == 401
+    assert client.post(url, json=note, headers=token(analyst, mfa=False)).status_code == 401
+    assert client.post(url, json=note, headers=token(analyst, mfa=True)).status_code == 201
+    with transaction(session_factory(db_url)) as session:
+        denied = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.tenant_id == sid("tenant:a"), AuditEvent.action == "CASE_NOTES_PERMISSION_DENIED"
+            )
+        ).all()
+        assert len(denied) == 2
+        assert {event.details["operation"] for event in denied} == {"read", "write"}
+        assert all(
+            event.outcome == "MFA_REQUIRED" and note["body"] not in json.dumps(event.details)
+            for event in denied
+        )
+
+
+def test_case_note_history_pages_remain_stable_when_new_note_is_added(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    url = f"/api/v1/cases/{case_id}/notes"
+    first = client.post(
+        url, json={"note_id": str(uuid.uuid4()), "body": "First synthetic note"}, headers=token(analyst)
+    )
+    assert first.status_code == 201
+    author_id = uuid.UUID(first.json()["author_id"])
+    with transaction(session_factory(db_url)) as session:
+        session.add_all(
+            CaseNote(
+                id=uuid.uuid4(),
+                tenant_id=sid("tenant:a"),
+                case_id=uuid.UUID(case_id),
+                author_id=author_id,
+            )
+            for i in range(50)
+        )
+    page = client.get(url, headers=token(analyst)).json()
+    assert len(page["items"]) == 50 and page["has_more"] and page["next_before"]
+    assert (
+        client.post(
+            url, json={"note_id": str(uuid.uuid4()), "body": "New synthetic note"}, headers=token(analyst)
+        ).status_code
+        == 201
+    )
+    older = client.get(url, params={"before": page["next_before"]}, headers=token(analyst))
+    assert older.status_code == 200
+    assert len(older.json()["items"]) == 1 and not older.json()["has_more"]
+    assert not (
+        {item["note_id"] for item in page["items"]} & {item["note_id"] for item in older.json()["items"]}
+    )
+    assert client.get(url, params={"before": str(uuid.uuid4())}, headers=token(analyst)).status_code == 404
+    assert (
+        client.get(
+            url, params={"before": page["next_before"]}, headers=token(subject("a", "reviewer1"))
+        ).status_code
+        == 404
+    )
+
+
+def test_document_retention_intent_is_durable_and_never_deletes(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    from finagent.core.errors import AppError
+    from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
+    from finagent.services.governance_service.document_retention_intent import prepare_intent
+    from tests.helpers import principal
+
+    case_id, analyst = case
+    uploaded = upload(client, token, analyst, case_id, fx.passport_pdf())
+    assert uploaded.status_code == 201, uploaded.text
+    version_id = uuid.UUID(uploaded.json()["versions"][0]["version_id"])
+    tenant = sid("tenant:a")
+    factory = session_factory(db_url)
+    ctx = PrincipalContext(
+        principal_id=principal("a", "tenantadmin1"),
+        tenant_id=tenant,
+        kind=PrincipalKind.USER,
+        roles=frozenset({Role.TENANT_ADMIN}),
+        mfa_satisfied=True,
+    )
+    # Seed the catalog using its normal endpoint, then simulate an approved synthetic rule.
+    assert (
+        client.get("/api/v1/admin/retention-rules", headers=token(subject("a", "tenantadmin1"))).status_code
+        == 200
+    )
+    with transaction(factory) as session:
+        session.execute(
+            text("UPDATE cases SET status='COMPLETED', status_changed_at=:when WHERE id=:id"),
+            {"when": datetime.now(UTC) - timedelta(days=60), "id": uuid.UUID(case_id)},
+        )
+        session.execute(
+            text(
+                "UPDATE retention_rules SET status='APPROVED', retention_days=30 "
+                "WHERE tenant_id=:tenant AND record_class='document_content'"
+            ),
+            {"tenant": tenant},
+        )
+    with transaction(factory) as session:
+        first = prepare_intent(session, ctx, version_id)
+    with transaction(factory) as session:
+        second = prepare_intent(session, ctx, version_id)
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None and version.storage_key is not None
+        assert first == second and first["status"] == "PENDING" and not first["deletion_dispatched"]
+        events = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "DOCUMENT_RETENTION_INTENT_PREPARED",
+                AuditEvent.case_id == uuid.UUID(case_id),
+            )
+        ).all()
+        assert len(events) == 1 and events[0].details["deletion_dispatched"] is False
+    assert client.app.state.document_ports.store.get(version.storage_key) == fx.passport_pdf()
+    hold = client.post(
+        "/api/v1/admin/legal-holds",
+        json={"case_id": case_id, "reason": "Synthetic legal hold"},
+        headers=token(subject("a", "tenantadmin1")),
+    )
+    assert hold.status_code == 201
+    with pytest.raises(AppError), transaction(factory) as session:
+        prepare_intent(session, ctx, version_id)
+    other = PrincipalContext(
+        principal_id=principal("b", "tenantadmin1"),
+        tenant_id=sid("tenant:b"),
+        kind=PrincipalKind.USER,
+        roles=frozenset({Role.TENANT_ADMIN}),
+        mfa_satisfied=True,
+    )
+    with pytest.raises(AppError), transaction(factory) as session:
+        prepare_intent(session, other, version_id)
+
+
+def test_case_note_retention_preview_requires_rule_and_respects_hold(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    admin = subject("a", "tenantadmin1")
+    url = f"/api/v1/cases/{case_id}/notes"
+    assert (
+        client.post(
+            url, json={"note_id": str(uuid.uuid4()), "body": "Synthetic note"}, headers=token(analyst)
+        ).status_code
+        == 201
+    )
+    preview_url = "/api/v1/admin/retention/evaluate/case-notes"
+    initial = client.post(preview_url, headers=token(admin))
+    assert initial.status_code == 200 and initial.json()["eligible_payloads"] == 0
+    assert "No approved" in initial.json()["reason"]
+    assert initial.json()["retention_days"] is None and initial.json()["cutoff"] is None
+    with transaction(session_factory(db_url)) as session:
+        session.execute(
+            text("UPDATE cases SET status = 'COMPLETED', status_changed_at = :when WHERE id = :id"),
+            {"when": datetime.now(UTC) - timedelta(days=60), "id": uuid.UUID(case_id)},
+        )
+        session.execute(
+            text(
+                "UPDATE retention_rules SET status = 'APPROVED', retention_days = 30 "
+                "WHERE tenant_id = :tenant AND record_class = 'case_notes'"
+            ),
+            {"tenant": sid("tenant:a")},
+        )
+    preview = client.post(preview_url, headers=token(admin)).json()
+    assert preview["eligible_cases"] == 1 and preview["eligible_payloads"] == 1
+    assert preview["dry_run"] and not preview["deletion_executed"]
+    assert preview["retention_days"] == 30
+    assert datetime.fromisoformat(preview["evaluated_at"]) - datetime.fromisoformat(
+        preview["cutoff"]
+    ) == timedelta(days=30)
+    hold = client.post(
+        "/api/v1/admin/legal-holds",
+        json={"case_id": case_id, "reason": "Synthetic legal hold"},
+        headers=token(admin),
+    )
+    assert hold.status_code == 201, hold.text
+    held = client.post(preview_url, headers=token(admin)).json()
+    assert held["eligible_cases"] == 0 and held["eligible_payloads"] == 0 and held["held_cases"] == 1
+    assert client.get(url, headers=token(analyst)).json()["items"][0]["body"] == "Synthetic note"
+    assert client.post(preview_url, headers=token(analyst)).status_code == 403
+
+
+def test_snapshot_drift_detects_a_source_no_longer_current(db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id = uuid.UUID(case[0])
+    tenant_id = sid("tenant:a")
+    with transaction(session_factory(db_url)) as session:
+        recorded = record_item(
+            session,
+            tenant_id=tenant_id,
+            case_id=case_id,
+            data=EvidenceInput(
+                source_type="SANCTIONS_SUMMARY",
+                source_ref="synthetic-removed-source",
+                content={"summary": {"screening_status": "CLEAR"}},
+                source_system="integration-test",
+                retrieved_at=datetime.now(UTC),
+                as_of=None,
+                freshness="FRESH",
+                completeness="NOT_APPLICABLE",
+                classification="RESTRICTED",
+            ),
+            created_by="test",
+        )
+        snapshot, _ = create_snapshot(
+            session, tenant_id=tenant_id, case_id=case_id, created_by="test", max_age=timedelta(days=1)
+        )
+        assert snapshot_drift(session, tenant_id, case_id, snapshot.id) == []
+        # Simulate a source becoming non-current without a replacement.
+        recorded.item.status = "SUPERSEDED"
+        session.flush()
+        assert snapshot_drift(session, tenant_id, case_id, snapshot.id) == ["REMOVED:SANCTIONS_SUMMARY"]
+
+
+def test_evidence_summary_omits_content_without_changing_gaps(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    with transaction(session_factory(db_url)) as session:
+        record_item(
+            session,
+            tenant_id=sid("tenant:a"),
+            case_id=uuid.UUID(case_id),
+            data=EvidenceInput(
+                source_type="DOCUMENT_EXTRACTION",
+                source_ref="synthetic-summary",
+                content={"document_type": "PASSPORT", "status": "FAILED", "fields": []},
+                source_system="integration-test",
+                retrieved_at=datetime.now(UTC),
+                as_of=None,
+                freshness="FRESH",
+                completeness="NOT_APPLICABLE",
+                classification="RESTRICTED",
+            ),
+            created_by="test",
+        )
+    url = f"/api/v1/cases/{case_id}/evidence"
+    full = client.get(url, headers=token(analyst))
+    summary = client.get(url, params={"include_content": "false"}, headers=token(analyst))
+    assert full.status_code == summary.status_code == 200
+    assert summary.json()["gaps"] == full.json()["gaps"]
+    assert len(summary.json()["items"]) == len(full.json()["items"]) > 0
+    assert all("content" not in entry for entry in summary.json()["items"])
+    assert all("content" in entry for entry in full.json()["items"])
+    assert (
+        client.get(
+            url, params={"include_content": "false"}, headers=token(subject("a", "reviewer1"))
+        ).status_code
+        == 404
+    )
+
+
+def test_case_evidence_search_audits_metadata_without_search_text(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    query = "synthetic-private-search-text"
+    url = f"/api/v1/cases/{case_id}/evidence-search"
+    response = client.post(url, json={"query": query}, headers=token(analyst))
+    assert response.status_code == 200, response.text
+    assert (
+        client.post(url, json={"query": query}, headers=token(subject("a", "reviewer1"))).status_code == 404
+    )
+    with transaction(session_factory(db_url)) as session:
+        events = session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.case_id == uuid.UUID(case_id), AuditEvent.action == "CASE_EVIDENCE_SEARCHED"
+            )
+        ).all()
+        assert len(events) == 1
+        assert events[0].details == {"returned_count": 0, "search_limited": False}
+        assert query not in json.dumps(events[0].details)
+
+
+def test_case_evidence_search_limits_current_items(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    with transaction(session_factory(db_url)) as session:
+        for index in range(101):
+            record_item(
+                session,
+                tenant_id=sid("tenant:a"),
+                case_id=uuid.UUID(case_id),
+                data=EvidenceInput(
+                    source_type="SANCTIONS_SUMMARY",
+                    source_ref=f"bounded-{index:03}",
+                    content={"text": "sentinel-needle" if index == 100 else "ordinary"},
+                    source_system="integration-test",
+                    retrieved_at=datetime.now(UTC),
+                    as_of=None,
+                    freshness="FRESH",
+                    completeness="NOT_APPLICABLE",
+                    classification="RESTRICTED",
+                ),
+                created_by="test",
+            )
+        record_item(
+            session,
+            tenant_id=sid("tenant:a"),
+            case_id=uuid.UUID(case_id),
+            data=EvidenceInput(
+                source_type="TRANSACTIONS",
+                source_ref="synthetic-transaction",
+                content={"text": "filter-target"},
+                source_system="integration-test",
+                retrieved_at=datetime.now(UTC),
+                as_of=None,
+                freshness="FRESH",
+                completeness="NOT_APPLICABLE",
+                classification="RESTRICTED",
+            ),
+            created_by="test",
+        )
+    response = client.post(
+        f"/api/v1/cases/{case_id}/evidence-search",
+        json={"query": "sentinel-needle"},
+        headers=token(analyst),
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["matches"] == []
+    assert response.json()["search_limited"] is True
+    filtered = client.post(
+        f"/api/v1/cases/{case_id}/evidence-search",
+        json={"query": "filter-target", "source_type": "TRANSACTIONS"},
+        headers=token(analyst),
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert len(filtered.json()["matches"]) == 1
+    assert filtered.json()["matches"][0]["source_type"] == "TRANSACTIONS"
+    assert filtered.json()["search_limited"] is False
+    assert (
+        client.post(
+            f"/api/v1/cases/{case_id}/evidence-search",
+            json={"query": "filter-target", "source_type": "TRANSACTIONS"},
+            headers=token(subject("a", "reviewer1")),
+        ).status_code
+        == 404
+    )
+
+
 @pytest.mark.req("FR-013", "DIR-014", "SPR-017")
 @pytest.mark.release_blocker
 def test_byte_limit_holds_with_and_without_content_length(make_client, token, db_url) -> None:  # type: ignore[no-untyped-def]
@@ -233,6 +986,27 @@ def test_suspicious_files_are_quarantined_never_parsed_or_downloadable(
     assert process(client, settings) == []  # nothing quarantined is ever handed to a parser
     assert scalar_count(db_url, QuarantineRecord, status="OPEN") == 3
     assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_QUARANTINED") == 3
+
+
+def test_supervisor_quarantine_review_keeps_file_restricted(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    doc = upload(client, token, analyst, case_id, fx.eicar_csv(), ctype="text/csv", doc_type="OTHER").json()
+    doc_id = doc["document_id"]
+    body = {"version_id": doc["versions"][0]["version_id"], "reason": "Reviewed test quarantine record"}
+    url = f"/api/v1/documents/{doc_id}/quarantine-review"
+    assert client.post(url, json=body, headers=token(analyst, mfa=True)).status_code == 403
+    assert client.post(url, json=body, headers=token(SUP, mfa=False)).status_code in (401, 403)
+    cross_tenant = client.post(url, json=body, headers=token(subject("b", "supervisor1"), mfa=True))
+    assert cross_tenant.status_code == 404
+    response = client.post(url, json=body, headers=token(SUP, mfa=True))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"review_status": "CLOSED", "file_status": "QUARANTINED"}
+    assert client.post(url, json=body, headers=token(SUP, mfa=True)).status_code == 409
+    got = client.get(f"/api/v1/documents/{doc_id}", headers=token(analyst)).json()
+    assert got["versions"][0]["quarantine"]["resolution_note"] == body["reason"]
+    assert got["versions"][0]["downloadable"] is False
+    assert client.get(f"/api/v1/documents/{doc_id}/download-link", headers=token(analyst)).status_code == 409
+    assert "QUARANTINE_REVIEWED" in audit_actions(db_url, case_id=case_id)
 
 
 @pytest.mark.req("FR-013", "AER-017", "DIR-014")
@@ -336,11 +1110,13 @@ def test_field_correction_keeps_original_and_versions_evidence(client, token, se
     assert [f["value"] for f in got["field_history"] if f["field_key"] == "date_of_birth"] == ["03/04/1985"]
     with transaction(session_factory(db_url)) as s:
         versions = s.scalars(
-            select(EvidenceItem.version_no)
+            select(EvidenceItem)
             .where(EvidenceItem.source_ref == doc["document_id"])
             .order_by(EvidenceItem.version_no)
         ).all()
-    assert list(versions) == [1, 2]
+        assert [item.version_no for item in versions] == [1, 2, 3]
+        assert [item.completeness for item in versions] == ["INCOMPLETE", "COMPLETE", "COMPLETE"]
+        assert [item.status for item in versions] == ["SUPERSEDED", "SUPERSEDED", "CURRENT"]
     assert "MATERIAL_CHANGE_RECORDED" in audit_actions(db_url, case_id=case_id)
 
 
@@ -387,6 +1163,33 @@ def test_download_links_are_short_lived_bound_and_rechecked(client, token, setti
     assert r.status_code == 200, r.text
     assert client.get(link["url"], headers=token(analyst)).status_code == 404
     assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_DOWNLOADED") == 1
+
+
+@pytest.mark.req("SPR-012", "SPR-011", "MST:SEC-001")
+def test_download_rejects_blob_that_does_not_match_recorded_digest(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    data = fx.passport_pdf()
+    response = upload(client, token, analyst, case_id, data)
+    assert response.status_code == 201
+    document_id = response.json()["document_id"]
+    link = client.get(f"/api/v1/documents/{document_id}/download-link", headers=token(analyst)).json()
+    with transaction(session_factory(db_url)) as session:
+        version = session.scalar(
+            select(DocumentVersion).where(DocumentVersion.document_id == uuid.UUID(document_id))
+        )
+        assert version is not None and version.storage_key is not None
+        storage_key = version.storage_key
+    # Re-encrypt different bytes under the correct key: AEAD succeeds, so the stored digest must reject them.
+    store = client.app.state.document_ports.store
+    store.put(storage_key, b"different synthetic document")
+    rejected = client.get(link["url"], headers=token(analyst))
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert "integrity" in rejected.json()["error"]["message"].lower()
+    assert "DOCUMENT_DOWNLOADED" not in audit_actions(db_url, case_id=case_id)
+    store.put(storage_key, data)
+    restored = client.get(link["url"], headers=token(analyst))
+    assert restored.status_code == 200 and restored.content == data
 
 
 @pytest.mark.req("MST:SEC-001", "FR-002", "SPR-011")

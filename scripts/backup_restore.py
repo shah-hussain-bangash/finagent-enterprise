@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -28,17 +29,22 @@ def _run(argv: list[str], **kw: Any) -> None:
 def backup() -> Path:
     out = ROOT / "var" / "backups" / f"finagent-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.dump"
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("wb") as fh:
+    # Fail closed if two backups choose the same timestamp; never replace an earlier dump.
+    with out.open("xb") as fh:
         _run([*DOCKER, "pg_dump", "-U", "finagent", "-Fc", "finagent"], stdout=fh)
     print(f"backup written: {out} ({out.stat().st_size} bytes)")
     return out
 
 
 def restore(dump: Path, target: str) -> None:
-    if target in ("finagent", "postgres", "finagent_test") or not target.replace("_", "").isalnum():
+    if target in ("finagent", "postgres", "finagent_test") or not re.fullmatch(
+        r"[A-Za-z_][A-Za-z0-9_]{0,62}", target
+    ):
         raise SystemExit("refusing this target; choose a NEW database name (letters, digits, underscore)")
+    if not dump.is_file():
+        raise SystemExit("backup file is not available; no database was created")
     psql = [*DOCKER, "psql", "-U", "finagent", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c"]
-    _run([*psql, f'DROP DATABASE IF EXISTS "{target}"'])
+    # CREATE fails atomically if the target exists; never delete an existing database.
     _run([*psql, f'CREATE DATABASE "{target}" OWNER finagent'])
     with dump.open("rb") as fh:
         _run([*DOCKER, "pg_restore", "-U", "finagent", "-d", target, "--no-owner"], stdin=fh)

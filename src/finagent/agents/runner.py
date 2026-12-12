@@ -64,7 +64,9 @@ CitationChecker = Callable[[JsonDict, str], tuple[bool, list[str]]]
 COMPLIANCE_QUERIES = {
     "STRUCTURING_PATTERN": ("repeated cash deposits just below the reporting threshold indicator"),
     "TURNOVER_ABOVE_EXPECTED": ("activity inconsistent with expected turnover review"),
-    "LARGE_OUTGOING_TRANSFER": ("large outgoing transfer after cash deposits"),
+    # Legacy identifier retained for evaluation compatibility; the calculation checks a debit,
+    # not the payment channel or its order relative to deposits.
+    "LARGE_OUTGOING_TRANSFER": ("posted debit at or above the synthetic reporting threshold"),
 }
 
 KYC_QUERY = "proof of address must be dated within days of the review"
@@ -699,6 +701,13 @@ def run_report(
             "unresolved_questions": [],
         }
     )
+    if retain_content:
+        # These are produced by deterministic code, not the model. Preserve them in the
+        # saved report even when the model omits them, without trusting model-added text.
+        validated_questions = cast(list[str], limitations["unresolved_questions"])
+        limitations["unresolved_questions"] = list(
+            dict.fromkeys([*facts.calcs.disclosures, *validated_questions])
+        )[:50]
 
     stored: JsonDict = {
         "sections": sections,

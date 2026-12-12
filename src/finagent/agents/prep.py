@@ -337,7 +337,7 @@ def _indicators(calcs: CalcSet, threshold: Threshold, settings: Settings) -> lis
     out.append(
         {
             "indicator_id": "LARGE_OUTGOING_TRANSFER",
-            "label": "A large outgoing transfer after the deposits",
+            "label": "A posted debit at or above the SYNTHETIC threshold (source-signed)",
             "observed": largest is not None and Decimal(largest.value) >= threshold.amount,
             "calc_refs": [f"largest_posted_debit_{threshold.currency}"] if largest else [],
         }
@@ -403,6 +403,16 @@ def prepare(
         {
             "evidence_ref": facts.ref(d),
             "document_type": evidence_content(d).get("document_type"),
+            "kyc_selection": next(
+                (
+                    "selected for KYC checklist"
+                    if item.get("evidence_ref") == facts.ref(d)
+                    else "not selected for KYC checklist"
+                    for item in (facts.document_selection or {}).get("items", [])
+                    if item.get("document_type") == evidence_content(d).get("document_type")
+                ),
+                None,
+            ),
             "status": evidence_content(d).get("status"),
             "fields": [
                 {

@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from finagent.agents.providers import MockModelProvider
-from finagent.database.models import ExternalOperation, Lease, Report, WorkflowRun
+from finagent.database.models import EvidenceItem, ExternalOperation, Lease, Report, WorkflowRun
 from finagent.database.session import session_factory, transaction
 from finagent.integrations.notifications.port import LocalNotificationAdapter, Notification
 from finagent.orchestration.faults import FaultInjector, SimulatedCrash
@@ -231,6 +231,102 @@ def test_uncertain_status_write_is_reconciled_never_blindly_retried(
     assert drain(worker, db_url, run_id, {"SUCCEEDED"}) == "SUCCEEDED"
     assert ok(env.client.get(f"/api/v1/cases/{case_id}", headers=token(analyst)))["status"] == "COMPLETED"
     assert bank.calls("/status") == 1  # reconciliation, not a second write
+
+
+@pytest.mark.req("FR-028", "FR-015", "FR-031")
+def test_finalization_rejects_a_removed_snapshot_source(env: Env) -> None:
+    case_id, analyst = env.case()
+    run_id = env.start(case_id, analyst)
+    worker = env.make_worker(**env.over)
+    assert drain(worker, env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
+    submission = env.submit(case_id, analyst)
+    assert ok(env.decide(submission, "APPROVE"))["status"] == "APPROVED"
+    with transaction(session_factory(env.db)) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "SANCTIONS_SUMMARY",
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+        # Simulate a source becoming non-current without a replacement after approval.
+        item.status = "SUPERSEDED"
+    assert drain(worker, env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
+    approval = ok(
+        env.client.get(f"/api/v1/approvals/{submission['approval_request_id']}", headers=env.token(REVIEWER))
+    )
+    assert approval["status"] == "INVALIDATED"
+    assert ok(env.client.get(f"/api/v1/cases/{case_id}", headers=env.token(analyst)))["status"] == "REWORK"
+    with transaction(session_factory(env.db)) as session:
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ExternalOperation)
+                .where(
+                    ExternalOperation.case_id == uuid.UUID(case_id),
+                    ExternalOperation.operation_type == "CASE_STATUS_UPDATE",
+                )
+            )
+            == 0
+        )
+
+
+@pytest.mark.req("FR-028", "FR-015", "FR-031")
+def test_submission_rejects_a_removed_snapshot_source(env: Env) -> None:
+    case_id, analyst = env.case()
+    run_id = env.start(case_id, analyst)
+    assert drain(env.make_worker(**env.over), env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
+    report = ok(env.client.get(f"/api/v1/cases/{case_id}/reports", headers=env.token(analyst)))
+    with transaction(session_factory(env.db)) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "SANCTIONS_SUMMARY",
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+        # Simulate a source becoming non-current without a replacement.
+        item.status = "SUPERSEDED"
+    response = env.client.post(
+        f"/api/v1/cases/{case_id}/reports/submit",
+        json={"version_no": report["report"]["current_version_no"]},
+        headers={**env.token(analyst), "Idempotency-Key": f"s-{uuid.uuid4()}"},
+    )
+    assert response.status_code == 422, response.text
+    problems = response.json()["error"]["details"]["problems"]
+    assert any(
+        problem["code"] == "EVIDENCE_CHANGED_SINCE_SNAPSHOT"
+        and "REMOVED:SANCTIONS_SUMMARY" in problem["detail"]
+        for problem in problems
+    )
+    assert (
+        ok(env.client.get(f"/api/v1/cases/{case_id}/reports", headers=env.token(analyst)))["report"]["status"]
+        == "DRAFT"
+    )
+
+
+@pytest.mark.req("FR-028", "FR-015", "FR-031")
+def test_review_rejects_a_removed_snapshot_source(env: Env) -> None:
+    case_id, analyst = env.case()
+    run_id = env.start(case_id, analyst)
+    assert drain(env.make_worker(**env.over), env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
+    submission = env.submit(case_id, analyst)
+    with transaction(session_factory(env.db)) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "SANCTIONS_SUMMARY",
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None
+        # Simulate a source becoming non-current without a replacement after submission.
+        item.status = "SUPERSEDED"
+    response = env.decide(submission, "APPROVE")
+    assert response.status_code == 409, response.text
+    assert "REMOVED:SANCTIONS_SUMMARY" in response.json()["error"]["details"]["drift"]
 
 
 @pytest.mark.req("FR-028", "FR-015", "FR-031")

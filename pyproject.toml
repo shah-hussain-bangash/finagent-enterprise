@@ -20,6 +20,7 @@ dependencies = [
   "pypdf>=6.21.4,<7",
   "certifi>=2026.10.19",
   "defusedxml>=0.7,<0.8",
+  "qrcode==8.2",
 ]
 
 [project.optional-dependencies]

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, true
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -51,7 +51,7 @@ RETRYABLE = frozenset({parsers.TIMEOUT, parsers.CRASHED})
 QUARANTINE = {parsers.ENCRYPTED: "ENCRYPTED_FILE", parsers.ACTIVE_CONTENT: "ACTIVE_CONTENT"}
 _ACTIONS = {
     "PARSED": None,
-    "OCR_UNAVAILABLE": "No text layer and no OCR provider is configured: upload a text-based copy.",
+    "OCR_UNAVAILABLE": "No text could be read. OCR may have failed; upload a text-based copy.",
     "QUARANTINED": "Held in quarantine; a supervisor must review. Upload a clean copy as a new version.",
     "PARSE_FAILED": "The file could not be read. The original is preserved; upload a corrected version.",
 }
@@ -179,13 +179,18 @@ def record_document_evidence(
 
 
 def claim(
-    factory: sessionmaker[Session], cfg: ProcessingConfig, limit: int = 5
+    factory: sessionmaker[Session],
+    cfg: ProcessingConfig,
+    limit: int = 5,
+    *,
+    document_id: uuid.UUID | None = None,
 ) -> list[tuple[uuid.UUID, int]]:
     now = datetime.now(UTC)
     with transaction(factory) as s:
         rows = s.scalars(
             select(DocumentVersion)
             .where(
+                DocumentVersion.document_id == document_id if document_id is not None else true(),
                 or_(
                     DocumentVersion.status == "STORED",
                     and_(
@@ -198,7 +203,7 @@ def claim(
                         DocumentVersion.status == "PARSING",
                         DocumentVersion.updated_at < now - cfg.stale_after,  # abandoned by a crashed worker
                     ),
-                )
+                ),
             )
             .order_by(DocumentVersion.created_at)
             .limit(limit)
@@ -216,7 +221,9 @@ def _load(s: Session, version_id: uuid.UUID, attempt: int) -> tuple[DocumentVers
     if version is None or version.status != "PARSING" or version.attempts != attempt:
         return None  # another worker took over (fenced by the attempt number)
     doc = s.scalar(
-        select(Document).where(Document.tenant_id == version.tenant_id, Document.id == version.document_id)
+        select(Document)
+        .where(Document.tenant_id == version.tenant_id, Document.id == version.document_id)
+        .with_for_update()
     )
     return (version, doc) if doc is not None else None
 
@@ -379,12 +386,11 @@ def _commit(
                 )
             )
         fields: list[DocumentField] = []
-        if not retry:
-            if version.version_no == doc.current_version_no:
-                for old in current_fields(s, doc):
-                    old.is_current = False
-                s.flush()
-                fields = _store_fields(s, doc, extraction, extract(doc.document_type, result))
+        if not retry and version.version_no == doc.current_version_no:
+            for old in current_fields(s, doc):
+                old.is_current = False
+            s.flush()
+            fields = _store_fields(s, doc, extraction, extract(doc.document_type, result))
             record_document_evidence(s, doc, version, fields, actor)
         audit.record(
             s,
@@ -461,10 +467,15 @@ def _store_fields(
 
 
 def process_pending(
-    factory: sessionmaker[Session], store: BlobStore, cfg: ProcessingConfig, limit: int = 5
+    factory: sessionmaker[Session],
+    store: BlobStore,
+    cfg: ProcessingConfig,
+    limit: int = 5,
+    *,
+    document_id: uuid.UUID | None = None,
 ) -> list[tuple[str, str]]:
     out = []
-    for version_id, attempt in claim(factory, cfg, limit):
+    for version_id, attempt in claim(factory, cfg, limit, document_id=document_id):
         try:
             status = process_one(factory, store, cfg, version_id, attempt)
         except Exception as exc:  # leave it PARSING: the stale-claim rule retries it later

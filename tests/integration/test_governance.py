@@ -18,6 +18,63 @@ pytestmark = pytest.mark.integration
 TADMIN, OPERATOR, AUDITOR = subject("a", "tenantadmin1"), subject("a", "operator1"), subject("a", "auditor1")
 
 
+def test_retention_rechecks_a_hold_committed_during_case_lock(client, token, db_url) -> None:  # type: ignore[no-untyped-def]
+    import threading
+    import uuid
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from finagent.database.models import Case
+    from finagent.database.seeds import sid
+    from finagent.database.session import session_factory, transaction
+    from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
+    from finagent.services.governance_service.retention import HoldRequest, _execution_cases, place_hold
+    from tests.helpers import principal
+
+    case_id = uuid.UUID(ingest(client, token)["case_id"])
+    tenant = sid("tenant:a")
+    factory = session_factory(db_url)
+    with transaction(factory) as session:
+        case = session.scalar(select(Case).where(Case.id == case_id))
+        assert case is not None
+        case.status = "COMPLETED"
+        case.status_changed_at = datetime.now(UTC) - timedelta(days=60)
+    ctx = PrincipalContext(
+        principal_id=principal("a", "tenantadmin1"),
+        tenant_id=tenant,
+        kind=PrincipalKind.USER,
+        roles=frozenset({Role.TENANT_ADMIN}),
+        mfa_satisfied=True,
+    )
+    started = threading.Event()
+    done = threading.Event()
+    result: list[tuple[list[Case], int]] = []
+    errors: list[Exception] = []
+
+    def run_preview() -> None:
+        try:
+            with transaction(factory) as session:
+                started.set()
+                result.append(_execution_cases(session, tenant, datetime.now(UTC) - timedelta(days=30)))
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            done.set()
+
+    with transaction(factory) as session:
+        place_hold(session, ctx, HoldRequest(case_id=case_id, reason="Synthetic legal hold for concurrency"))
+        worker = threading.Thread(target=run_preview, daemon=True)
+        worker.start()
+        assert started.wait(5)
+        assert not done.wait(0.3), "Retention should wait for the in-flight hold transaction"
+    assert done.wait(10), "Retention did not finish after the hold committed"
+    worker.join(timeout=1)
+    assert not errors
+    assert len(result) == 1 and case_id not in [case.id for case in result[0][0]]
+    assert result[0][1] >= 1
+
+
 def ok(r: Any, code: int = 200) -> dict[str, Any]:
     assert r.status_code == code, r.text
     out: dict[str, Any] = r.json()
@@ -123,6 +180,9 @@ def test_unpromoted_configuration_fails_closed(make_client, make_settings, token
 def test_retention_is_dry_run_only_and_respects_legal_holds(client, token) -> None:  # type: ignore[no-untyped-def]
     rules = ok(client.get("/api/v1/admin/retention-rules", headers=token(TADMIN)))["items"]
     assert {r["status"] for r in rules} == {"NOT_SET"} and all(r["retention_days"] is None for r in rules)
+    note_rule = next(rule for rule in rules if rule["record_class"] == "case_notes")
+    assert note_rule["deletion_method"] == "not-implemented"
+    assert "not implemented" in note_rule["note"]
     dry = ok(client.post("/api/v1/admin/retention/evaluate", headers=token(TADMIN)))
     assert dry["dry_run"] and not dry["deletion_executed"] and dry["eligible"] == []
     case_id = ingest(client, token)["case_id"]

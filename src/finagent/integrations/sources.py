@@ -206,8 +206,15 @@ class TransactionConnector(_Base):
             raise ConnectorError(ErrorKind.INVALID_REQUEST, self._c.source)
         seen: dict[str, Transaction] = {}
         fetched = pages = 0
+        conflicting_duplicate = False
         cursor: str | None = None
         reported, as_ofs, schema, cursor_done = 0, [], "1.0", False
+        reported_totals: set[int] = set()
+        schema_versions: set[str] = set()
+        missing_reported_total = False
+        invalid_reported_total = False
+        missing_items = False
+        invalid_items = False
         last_body: dict[str, Any] = {}
         while pages < self._max_pages:
             query: dict[str, Any] = {
@@ -226,17 +233,50 @@ class TransactionConnector(_Base):
             last_body, pages = body, pages + 1
             schema = str(body["schema_version"])
             as_ofs.append(datetime.fromisoformat(str(body["as_of"])))
-            reported = int(body.get("total_count", 0))
-            for raw in body.get("items", []):
+            if "total_count" not in body:
+                missing_reported_total = True
+            else:
+                total = body["total_count"]
+                if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+                    invalid_reported_total = True
+                else:
+                    reported = total
+                    reported_totals.add(reported)
+            schema_versions.add(schema)
+            if "items" not in body:
+                missing_items = True
+            page_items = body.get("items", [])
+            if not isinstance(page_items, list):
+                invalid_items = True
+                page_items = []
+            for raw in page_items:
                 tx = self._parse(Transaction, raw)
                 fetched += 1
-                seen.setdefault(tx.source_transaction_id, tx)  # dedupe re-sent items, keep first
+                previous = seen.get(tx.source_transaction_id)
+                if previous is not None and previous != tx:
+                    conflicting_duplicate = True
+                else:
+                    seen.setdefault(tx.source_transaction_id, tx)  # dedupe identical re-sent items
             cursor = body.get("next_cursor")
             if not cursor:
                 cursor_done = True
                 break
         items = sorted(seen.values(), key=lambda t: (t.booking_time, t.source_transaction_id))
         reasons: list[str] = []
+        if conflicting_duplicate:
+            reasons.append("conflicting_duplicate_transaction_id")
+        if len(reported_totals) > 1:
+            reasons.append("reported_total_changed_between_pages")
+        if missing_reported_total:
+            reasons.append("reported_total_missing")
+        if invalid_reported_total:
+            reasons.append("reported_total_invalid")
+        if missing_items:
+            reasons.append("transaction_items_missing")
+        if invalid_items:
+            reasons.append("transaction_items_invalid")
+        if len(schema_versions) > 1:
+            reasons.append("schema_version_changed_between_pages")
         if not cursor_done:
             reasons.append("page_limit_reached_before_cursor_end")
         if len(items) != reported:

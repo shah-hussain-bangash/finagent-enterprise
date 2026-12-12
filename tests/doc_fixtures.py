@@ -35,6 +35,18 @@ def passport_pdf(name: str = "SYNTHETIC Person 001", dob: str = "1985-04-12") ->
     )
 
 
+def cheque_pdf() -> bytes:
+    """Text-readable synthetic fixture; this is not a cheque image or an OCR test."""
+    return pdf(
+        "SYNTHETIC CHEQUE - not a real document",
+        "Cheque number: DEMO-1234",
+        "Cheque date: 2026-01-12",
+        "Cheque amount: AED 100.00",
+        "Payee: Synthetic Person",
+        "Bank name: Synthetic Bank",
+    )
+
+
 def blank_pdf(pages: int = 1) -> bytes:
     from pypdf import PdfWriter
 

@@ -8,8 +8,9 @@ with a hard byte counter, so a missing or false Content-Length cannot bypass the
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -20,17 +21,18 @@ from finagent.api.deps import AppSettings, Factory, IdempotencyKey, Principal, c
 from finagent.core.errors import AppError, ErrorCode, not_found
 from finagent.database.session import transaction
 from finagent.security.authorization.policy import Permission, require
+from finagent.services.audit_service import writer as audit
 from finagent.services.case_service.queries import load_scoped_case
 from finagent.services.case_service.transitions import Actor
-from finagent.services.document_service import corrections, downloads, ingest
+from finagent.services.document_service import corrections, downloads, ingest, quarantine
 from finagent.services.document_service import queries as doc_queries
-from finagent.services.document_service.corrections import FieldCorrection
+from finagent.services.document_service.corrections import DocumentTypeCorrection, FieldCorrection
 from finagent.services.document_service.ingest import DocumentPorts, UploadMeta
 from finagent.services.evidence_service import conflicts as conflict_service
 from finagent.services.evidence_service import queries as evidence_queries
 from finagent.services.evidence_service.conflicts import ConflictResolution
 from finagent.services.evidence_service.queries import snapshot_view
-from finagent.services.evidence_service.search import search_current_evidence
+from finagent.services.evidence_service.search import MAX_ITEMS, search_current_evidence
 from finagent.services.evidence_service.snapshots import create_snapshot
 
 evidence = APIRouter(prefix="/api/v1")
@@ -130,12 +132,52 @@ def get_document(document_id: str, ctx: Principal, factory: Factory) -> dict[str
         return doc_queries.get_document(s, ctx, document_id)
 
 
+@evidence.post("/documents/{document_id}/quarantine-review", tags=["documents"])
+def review_quarantine(
+    document_id: str, body: quarantine.QuarantineReview, ctx: Principal, factory: Factory
+) -> dict[str, Any]:
+    with transaction(factory) as session:
+        return quarantine.review(session, ctx, document_id, body)
+
+
+class DocumentSegmentsPage(BaseModel):
+    version_id: str
+    available: bool
+    items: list[dict[str, Any]]
+    next_offset: int | None
+
+
+@evidence.get(
+    "/documents/{document_id}/versions/{version_id}/segments",
+    tags=["documents"],
+    response_model=DocumentSegmentsPage,
+)
+def get_document_segments(
+    document_id: str,
+    version_id: str,
+    ctx: Principal,
+    factory: Factory,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict[str, Any]:
+    with transaction(factory) as session:
+        return doc_queries.extraction_segments_page(session, ctx, document_id, version_id, offset, limit)
+
+
 @evidence.post("/documents/{document_id}/fields/{field_id}/correction", tags=["documents"], status_code=201)
 def correct_field(
     document_id: str, field_id: str, body: FieldCorrection, ctx: Principal, factory: Factory
 ) -> dict[str, Any]:
     with transaction(factory) as s:
         return corrections.correct_field(s, ctx, document_id, field_id, body)
+
+
+@evidence.post("/documents/{document_id}/type-correction", tags=["documents"], status_code=201)
+def correct_document_type(
+    document_id: str, body: DocumentTypeCorrection, request: Request, ctx: Principal, factory: Factory
+) -> dict[str, Any]:
+    with transaction(factory) as s:
+        return corrections.correct_document_type(s, ctx, document_id, body, _ports(request))
 
 
 @evidence.get("/documents/{document_id}/download-link", tags=["documents"])
@@ -161,22 +203,51 @@ def download(
 
 
 @evidence.get("/cases/{case_id}/documents", tags=["documents"])
-def list_case_documents(case_id: str, ctx: Principal, factory: Factory) -> dict[str, Any]:
+def list_case_documents(
+    case_id: str,
+    ctx: Principal,
+    factory: Factory,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
+    status: Literal[
+        "RECEIVED", "QUARANTINED", "STORED", "PARSING", "PARSED", "OCR_UNAVAILABLE", "PARSE_FAILED"
+    ]
+    | None = None,
+    document_type: Annotated[str | None, Query(min_length=1, max_length=48, pattern=r"^[A-Z0-9_]+$")] = None,
+) -> dict[str, Any]:
+    if limit is None and offset:
+        raise AppError(
+            ErrorCode.SCHEMA_VALIDATION_FAILED, "A page limit is required when an offset is supplied."
+        )
     with transaction(factory) as s:
-        return doc_queries.list_case_documents(s, ctx, case_id)
+        return doc_queries.list_case_documents(
+            s, ctx, case_id, limit=limit, offset=offset, status=status, document_type=document_type
+        )
 
 
 @evidence.get("/cases/{case_id}/evidence", tags=["evidence"])
 def get_case_evidence(
-    case_id: str, ctx: Principal, factory: Factory, settings: AppSettings
+    case_id: str, ctx: Principal, factory: Factory, settings: AppSettings, include_content: bool = True
 ) -> dict[str, Any]:
     with transaction(factory) as s:
-        return evidence_queries.case_evidence(s, ctx, case_id, _max_age(settings))
+        return evidence_queries.case_evidence(
+            s, ctx, case_id, _max_age(settings), include_content=include_content
+        )
 
 
 class EvidenceSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     query: str = Field(min_length=3, max_length=80)
+    source_type: (
+        Literal[
+            "CUSTOMER_PROFILE",
+            "TRANSACTIONS",
+            "KYC_DOCUMENT_LIST",
+            "SANCTIONS_SUMMARY",
+            "DOCUMENT_EXTRACTION",
+        ]
+        | None
+    ) = None
 
     @field_validator("query")
     @classmethod
@@ -194,13 +265,25 @@ def search_case_evidence(
     request: Request,
     ctx: Principal,
     factory: Factory,
-    settings: AppSettings,
 ) -> dict[str, Any]:
     """Literal retrieval from current evidence under the existing case-read scope."""
     charge(request, ctx, 3)
     with transaction(factory) as s:
-        authorized = evidence_queries.case_evidence(s, ctx, case_id, _max_age(settings))
-        return search_current_evidence(authorized, body.query)
+        authorized = evidence_queries.search_evidence(s, ctx, case_id, MAX_ITEMS + 1, body.source_type)
+        result = search_current_evidence(authorized, body.query)
+        audit.record(
+            s,
+            tenant_id=ctx.tenant_id,
+            action="CASE_EVIDENCE_SEARCHED",
+            object_type="case",
+            object_id=authorized["case_id"],
+            outcome="SUCCESS",
+            actor_principal_id=ctx.principal_id,
+            actor_kind=ctx.kind.value,
+            case_id=uuid.UUID(authorized["case_id"]),
+            details={"returned_count": len(result["matches"]), "search_limited": result["search_limited"]},
+        )
+        return result
 
 
 @evidence.get("/cases/{case_id}/snapshots", tags=["evidence"])
