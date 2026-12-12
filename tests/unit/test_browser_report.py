@@ -26,6 +26,23 @@ def test_complete_passing_report_is_accepted(tmp_path: Path) -> None:
     verify(path)
 
 
+def test_alert_inbox_navigation_scenario_is_required(tmp_path: Path) -> None:
+    target = ("tests.browser.test_ui_journey", "test_alert_inbox_context_survives_case_sign_in")
+    assert target in EXPECTED
+    path = tmp_path / "browser.xml"
+    report(path)
+    tree = ET.parse(path)  # noqa: S314 - test-generated fixture
+    suite = tree.getroot().find("testsuite")
+    assert suite is not None
+    case = next(
+        case for case in suite.findall("testcase") if (case.get("classname"), case.get("name")) == target
+    )
+    suite.remove(case)
+    tree.write(path, encoding="utf-8")
+    with pytest.raises(ValueError, match="test_alert_inbox_context_survives_case_sign_in"):
+        verify(path)
+
+
 @pytest.mark.parametrize("outcome", ["failure", "error", "skipped"])
 def test_unsuccessful_scenarios_are_rejected(tmp_path: Path, outcome: str) -> None:
     path = tmp_path / "browser.xml"

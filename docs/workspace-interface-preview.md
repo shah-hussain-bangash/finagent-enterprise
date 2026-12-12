@@ -14,6 +14,19 @@ An internal experimental assistant candidate also exists in this branch. It is d
 
 The dashboard and other screens may link to existing portal workflows. Visual and accessibility review is ongoing; the presence of a screen or a successful typecheck does not establish that a feature is complete, secure, or production-ready.
 
+### Preview areas and integration boundaries
+
+The examples below describe the illustrative workspace. The connected pages mentioned above are separate views, not live integrations of every preview control.
+
+| Area | Illustrative workspace | Work still requiring integration or verification |
+| --- | --- | --- |
+| Dashboard and case work | Sample activity, role presentation and case-navigation examples | Authorized workload, notifications and complete case journeys |
+| Documents and approvals | Placeholder document comparison and local decision drafts | Authorized document viewing, review binding, decision submission and durable drafts |
+| Transactions and risk | Sample transaction relationships and assessment drafts | Approved data sources, scalable handling and validated analysis |
+| Assistant and bilingual evidence | Fixed answers and fixed language examples | Authorized retrieval, grounded responses and reviewed language workflows |
+| Monitoring, policies and evaluations | Sample agent activity, policy comparisons and evaluation scenarios | Operational telemetry, applicable policies and governed evaluation results |
+| Supervisor and security | Illustrative management controls and links to existing security workflows | Authorized operational actions, session controls and role-specific acceptance |
+
 ## Open the preview
 
 Use a separate checkout/worktree for this branch. Install the existing locked frontend dependencies with `npm ci` in `apps/web`, then run `npx next dev -p 3015` (or another unused port). Use the project's established **local** server-side authentication configuration and a separate preview session; never put signing keys, API tokens, passwords, or TOTP secrets into client code. `/workspace` redirects unauthenticated visitors through the existing sign-in flow.

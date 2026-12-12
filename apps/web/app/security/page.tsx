@@ -16,7 +16,8 @@ export default async function SecurityPage({ searchParams }: {
     {mobileEntryEnabled() ? <p><Link href="/security/passkeys">Register or verify a phone passkey</Link></p> : null}
     <p><Link href="/security/email">Verify your email address</Link></p>
     <p>Local synthetic environment. Verify a code to authorize protected actions for up to five minutes within this sign-in session.</p>
-    {query.ok ? <p role="status">Authenticator verified. Return to your pending review while verification is current.</p> : null}
+    {query.ok && !query.error && result.data?.enrolled && result.data.mfa_satisfied
+      ? <p role="status">Authenticator verified. Return to your pending review while verification is current.</p> : null}
     {uncertainAction ? <p role="alert">The verification outcome is unknown. Check the current status before trying again. <a href="/security">Reload security verification</a></p>
       : query.error ? <p role="alert">Verification failed. Check your current code and account enrollment. Repeated failures may temporarily lock verification.</p> : null}
     {result.error ? <p role="alert">Authenticator verification is unavailable for this sign-in method or environment.</p> :

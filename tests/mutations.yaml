@@ -321,9 +321,30 @@
 - id: transaction-dedup
   control: re-sent transactions are de-duplicated
   file: src/finagent/integrations/sources.py
-  find: "                seen.setdefault(tx.source_transaction_id, tx)  # dedupe re-sent items, keep first"
-  replace: "                seen[f\"{tx.source_transaction_id}:{fetched}\"] = tx"
+  find: "                    seen.setdefault(tx.source_transaction_id, tx)  # dedupe identical re-sent items"
+  replace: "                    seen[f\"{tx.source_transaction_id}:{fetched}\"] = tx"
   tests: [tests/contract/test_connectors.py::test_duplicate_items_are_removed_and_counted]
+
+- id: conflicting-transaction-dedup
+  control: conflicting records with the same transaction ID make the window incomplete
+  file: src/finagent/integrations/sources.py
+  find: "                if previous is not None and previous != tx:"
+  replace: "                if False:"
+  tests: [tests/unit/test_transaction_duplicate_completeness.py::test_conflicting_duplicate_is_incomplete_but_identical_replay_is_complete]
+
+- id: restore-must-not-drop-target
+  control: restore never deletes an existing target database
+  file: scripts/backup_restore.py
+  find: "    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
+  replace: "    _run([*psql, f'DROP DATABASE IF EXISTS \"{target}\"'])\n    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
+  tests: [tests/unit/test_backup_restore_safety.py::test_existing_target_is_never_dropped_or_restored]
+
+- id: backup-must-not-overwrite
+  control: backup never replaces an existing dump
+  file: scripts/backup_restore.py
+  find: '    with out.open("xb") as fh:'
+  replace: '    with out.open("wb") as fh:'
+  tests: [tests/unit/test_backup_restore_safety.py::test_backup_does_not_overwrite_an_existing_dump]
 
 - id: retry-only-transient
   control: permanent connector errors are never retried

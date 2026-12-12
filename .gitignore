@@ -20,6 +20,7 @@ backups/
 *.bak
 *.dump
 *.sql
+!infra/docker/postgres-init.sql
 *.sqlite
 *.sqlite3
 *.db

@@ -16,6 +16,7 @@ EXPECTED = {
         "test_expired_report_edit_keeps_unsaved_text[report_edit_auth_expired]",
     ),
     ("tests.browser.test_ui_journey", "test_case_page_is_restored_after_synthetic_sign_in"),
+    ("tests.browser.test_ui_journey", "test_alert_inbox_context_survives_case_sign_in"),
     ("tests.browser.test_ui_journey", "test_workspace_case_is_restored_after_synthetic_sign_in"),
     ("tests.browser.test_ui_journey", "test_workspace_snapshot_selection_is_restored_after_sign_in"),
     ("tests.browser.test_ui_journey", "test_historical_report_version_is_restored_after_sign_in"),
@@ -38,7 +39,15 @@ EXPECTED = {
         "tests.browser.test_workspace_mobile_navigation",
         "test_mobile_sidebar_is_hidden_until_opened_and_escape_returns_focus",
     ),
+    (
+        "tests.browser.test_workspace_mobile_navigation",
+        "test_mobile_keyboard_opens_case_document_and_approval_previews",
+    ),
     ("tests.browser.test_workspace_table_keyboard", "test_transaction_table_scrolls_with_keyboard_on_mobile"),
+    ("tests.browser.test_narrow_queue_keyboard", "test_narrow_queue_filter_reached_by_keyboard[analyst]"),
+    ("tests.browser.test_narrow_queue_keyboard", "test_narrow_queue_filter_reached_by_keyboard[reviewer]"),
+    ("tests.browser.test_queue_zoom_reflow", "test_filter_at_simulated_200_percent[analyst]"),
+    ("tests.browser.test_queue_zoom_reflow", "test_filter_at_simulated_200_percent[reviewer]"),
     ("tests.browser.test_uncertain_action_browser", "test_interrupted_start_requires_case_refresh"),
     ("tests.browser.test_uncertain_action_browser", "test_lost_browser_response_does_not_repeat_start"),
     (

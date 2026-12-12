@@ -1165,6 +1165,33 @@ def test_download_links_are_short_lived_bound_and_rechecked(client, token, setti
     assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_DOWNLOADED") == 1
 
 
+@pytest.mark.req("SPR-012", "SPR-011", "MST:SEC-001")
+def test_download_rejects_blob_that_does_not_match_recorded_digest(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    data = fx.passport_pdf()
+    response = upload(client, token, analyst, case_id, data)
+    assert response.status_code == 201
+    document_id = response.json()["document_id"]
+    link = client.get(f"/api/v1/documents/{document_id}/download-link", headers=token(analyst)).json()
+    with transaction(session_factory(db_url)) as session:
+        version = session.scalar(
+            select(DocumentVersion).where(DocumentVersion.document_id == uuid.UUID(document_id))
+        )
+        assert version is not None and version.storage_key is not None
+        storage_key = version.storage_key
+    # Re-encrypt different bytes under the correct key: AEAD succeeds, so the stored digest must reject them.
+    store = client.app.state.document_ports.store
+    store.put(storage_key, b"different synthetic document")
+    rejected = client.get(link["url"], headers=token(analyst))
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert "integrity" in rejected.json()["error"]["message"].lower()
+    assert "DOCUMENT_DOWNLOADED" not in audit_actions(db_url, case_id=case_id)
+    store.put(storage_key, data)
+    restored = client.get(link["url"], headers=token(analyst))
+    assert restored.status_code == 200 and restored.content == data
+
+
 @pytest.mark.req("MST:SEC-001", "FR-002", "SPR-011")
 @pytest.mark.release_blocker
 def test_documents_and_evidence_are_tenant_isolated(client, token, case) -> None:  # type: ignore[no-untyped-def]

@@ -13,7 +13,12 @@ services:
     ports: ["127.0.0.1:${FINAGENT_PG_HOST_PORT:-5432}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/docker/postgres-init.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+      - type: bind
+        source: ./infra/docker/postgres-init.sql
+        target: /docker-entrypoint-initdb.d/10-test-db.sql
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U finagent"]
       interval: 5s

@@ -154,7 +154,19 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
     finally:
         stop.set()
         worker_thread.join(timeout=15)
-        web.terminate()
+        if web.poll() is None:
+            if os.name == "nt":
+                # npx launches cmd.exe and node.exe on Windows; terminating only
+                # the parent leaves the test server listening after the test.
+                taskkill = Path(os.environ["SYSTEMROOT"]) / "System32" / "taskkill.exe"
+                subprocess.run(  # noqa: S603 - fixed executable and child PID
+                    [str(taskkill), "/PID", str(web.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            else:
+                web.terminate()
         server.should_exit = True
         web.wait(timeout=10)
         api_thread.join(timeout=15)
@@ -261,8 +273,9 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
     case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.context.tracing.start(screenshots=True, snapshots=True)
         try:
-            page = browser.new_page()
             page.goto(f"{stack['web']}{case_path}")
             expect(page).to_have_url(re.compile(r"/signin\?"))
             page.get_by_label("Synthetic identity").select_option(analyst)
@@ -305,6 +318,13 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
             expect(page).to_have_url(f"{stack['web']}{inbox}")
             expect(page.get_by_label("Case status", exact=True)).to_have_value("ASSIGNED")
             expect(page.get_by_role("link", name=case_id[:8])).to_be_visible()
+        except Exception:
+            trace = Path("reports/browser-alert-inbox-failure.zip")
+            trace.parent.mkdir(parents=True, exist_ok=True)
+            page.context.tracing.stop(path=trace)
+            raise
+        else:
+            page.context.tracing.stop()
         finally:
             browser.close()
 

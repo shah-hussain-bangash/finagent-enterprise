@@ -7,9 +7,52 @@ RPO/RTO are OPEN (SEC-D09); PROPOSED 4 h / 15 min. Nothing here has been exercis
   Storage versioning + soft delete (Terraform). Key Vault soft delete + purge protection.
 - **Local:** `python scripts/backup_restore.py backup` writes `var/backups/finagent-<utc>.dump`
   (pg_dump custom format via the compose `postgres` container). Blob objects are encrypted with the
-  data key; back up `var/blobs` together with the dump and keep the key separately.
+  data key; back up `var/blobs` together with the dump and keep the key separately. The helper
+  refuses to overwrite a dump with the same timestamp; a failed dump must not be treated as a
+  verified backup.
+
+### Local consistency contract — quiescence required, not yet verified
+
+The database dump and blob copy are separate operations; the helper does not create a coordinated snapshot or prevent writes. For a candidate consistent set, an operator must stop and drain all application, worker, retention and external writers that can change the database or blobs, confirm no transactions or blob operations remain in flight, and keep them stopped until both the database dump and encrypted blob copy finish. Record the maintenance window, database dump, blob inventory and the separately protected key version together. An uncoordinated or partially completed capture is not a verified recoverable backup. The helper does not enforce or verify these conditions, and the complete quiescent procedure has not yet been rehearsed. Concurrent-write backup is unsupported by this local procedure.
+
+The deployed design references Key Vault, but an actual protected-key recovery path, access policy, version selection and independent recovery have not been verified. Never include the data key in the dump, blob copy, logs or evidence. A successful database restore alone does not prove that encrypted documents can be recovered.
 
 ## Restore (local, disposable target only)
+The helper refuses protected or invalid target names and relies on PostgreSQL `CREATE DATABASE`
+to fail if the target already exists; it does not drop an existing target. A local isolated
+PostgreSQL check on 11 December 2026 confirmed an existing synthetic marker survived a refused
+restore. A second isolated local check used current migrations and synthetic case, report and
+snapshot rows. The backup helper produced a PostgreSQL dump; a manual `pg_restore` into a new
+database preserved the report-to-snapshot link and stored content/hash fields. The hash fields
+were synthetic markers, not recomputed content digests. The restored
+schema accepted `alembic upgrade head`, and the application verified a one-event synthetic audit
+chain. One small local dump took about 0.4 seconds and the `pg_restore` command took about 3.4
+seconds, excluding migrations and verification; these are observations, not RPO/RTO guarantees.
+On a separate restored copy, downgrading migration 0017 and reapplying it took about 2.2 and 2.3
+seconds respectively; the synthetic report/snapshot link and one-event audit chain remained.
+**Migration 0017 downgrade drops case-note tables**, so this is not a safe general rollback for
+databases containing notes. A fresh PostgreSQL instance initially failed restore because the
+`finagent_app` role referenced by backup grants was absent; provisioning that role before a new
+restore target resolved the test. The source was the candidate based
+on `f64a994` plus the restore-guard changes under review; no existing FinAgent database was used.
+
+A later isolated Windows rehearsal on 11 December 2026 exercised the complete helper path at
+candidate revision `f6e32d6512eaa4b06038439ee6d5a0220d0bad0a`: `backup` created a 272,402-byte
+dump, and `restore` created a new database, ran migrations and reported both synthetic tenant
+audit chains valid. A one-event synthetic audit record was present after restore. The source and
+restored synthetic report content, stored marker hashes and snapshot reference matched; those
+marker hashes were not recomputed content digests. A second restore to the same target failed as
+expected, and the restored report remained present. This used one disposable local dataset and
+an existing local application role.
+
+A further isolated synthetic rehearsal backed up a database containing one document version,
+copied its local AES-GCM encrypted object separately, and restored both to new locations. The
+restored database's storage key and SHA-256 matched the decrypted synthetic document; an incorrect
+key failed authentication. The test key existed only in the rehearsal process: this does not
+verify key backup, rotation, or recovery. The database helper does not copy blobs, and the local
+file copy does not establish a consistent backup under concurrent writes. Other migration
+rollbacks, larger workloads, and recovery in the target environment remain unverified.
+
 `python scripts/backup_restore.py restore var/backups/<file>.dump --target finagent_restore_check`
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the
 audit hash-chain check. Before granting access to a restored copy, re-apply deletions and legal holds
@@ -28,12 +71,15 @@ Keep retention execution disabled until an approved reconciliation design, audit
 treatment and concurrent-hold behavior have been implemented and verified for the deployment.
 Do not treat this local runbook as an approved production recovery procedure.
 
-## Application rollback
-1. Images are immutable and tagged; roll back with `helm rollback finagent <revision>` (or redeploy the
-   previous tag). The API/worker refuse to resume runs whose checkpoint graph version differs
-   (HUMAN_REVIEW, no silent replay).
-2. Database migrations are forward-only in shared environments; each revision has a tested
-   `downgrade` (the test suite runs base -> head every session) for local/disposable use only.
+## Application rollback — proposed, not verified
+1. A previously built image and `helm rollback finagent <revision>` are possible application rollback
+   mechanisms, but an end-to-end rollback and the earlier application's compatibility with the current
+   schema have not been verified. Image immutability, availability and deployment behavior must be
+   established in the target environment. The API/worker refuse to resume runs whose checkpoint graph
+   version differs (HUMAN_REVIEW, no silent replay).
+2. Treat database migrations as forward-only in shared environments. A base-to-head migration test
+   validates upgrades, not downgrades. Migration 0017's downgrade drops case-note tables and is not a
+   data-preserving rollback. Other downgrade paths are unverified and are for disposable testing only.
 3. AI configuration rollback: `POST /api/v1/admin/config-versions/{id}/rollback` re-promotes an earlier
    evaluated configuration (lineage kept).
 4. Containment (SPR-050): disable the write flag (`PUT /api/v1/admin/feature-flags/case_status_write`)
