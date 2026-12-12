@@ -28,6 +28,13 @@ function render(view) {
   return renderToStaticMarkup(React.createElement(exports.default));
 }
 
+test("the preview security view remains reachable from workspace navigation", () => {
+  const html = render("Dashboard");
+  const navigation = html.match(/<aside[^>]*aria-label="Workspace navigation"[\s\S]*?<\/aside>/)?.[0] ?? "";
+  assert.match(navigation, /<button[^>]*>[\s\S]*?<span>Security<\/span>/);
+  assert.match(render("Security"), /Security/);
+});
+
 for (const [view, tableName] of [
   ["Cases", "Sample case list"],
   ["AI evaluation lab", "Sample evaluation results"],

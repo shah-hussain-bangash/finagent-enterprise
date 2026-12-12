@@ -44,6 +44,7 @@ const navigation: { title: string; items: View[] }[] = [
       "Agent monitor",
       "Policies & evaluations",
       "Supervisor",
+      "Security",
     ],
   },
 ];
