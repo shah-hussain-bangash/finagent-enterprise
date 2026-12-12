@@ -1,6 +1,7 @@
 """Keyboard access to analyst and reviewer filters at a narrow viewport."""
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -33,8 +34,12 @@ def test_narrow_queue_filter_reached_by_keyboard(stack, identity, path, label): 
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
+        tracing = False
+        passed = False
         try:
             page = browser.new_page(viewport={"width": 320, "height": 800})
+            page.context.tracing.start(screenshots=True, snapshots=True)
+            tracing = True
             sign_in(page, stack["web"], identity)
             page.goto(stack["web"] + path)
             target = page.get_by_label(label, exact=True)
@@ -55,5 +60,17 @@ def test_narrow_queue_filter_reached_by_keyboard(stack, identity, path, label): 
             assert contrast_ratio(*colors) >= 3.0, f"Focus outline contrast is too low: {colors}"
             rect = target.bounding_box()
             assert rect is not None and rect["x"] >= 0 and rect["x"] + rect["width"] <= 320
+            passed = True
         finally:
-            browser.close()
+            try:
+                if tracing:
+                    if passed:
+                        page.context.tracing.stop()
+                    else:
+                        trace = Path(
+                            f"reports/browser-keyboard-{identity.split('.')[1].split('@')[0]}-failure.zip"
+                        )
+                        trace.parent.mkdir(parents=True, exist_ok=True)
+                        page.context.tracing.stop(path=trace)
+            finally:
+                browser.close()

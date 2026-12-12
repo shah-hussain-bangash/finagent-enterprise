@@ -168,6 +168,7 @@ jobs:
           path: |
             reports/junit-browser.xml
             reports/browser-alert-inbox-failure.zip
+            reports/browser-keyboard-*-failure.zip
           if-no-files-found: warn
 
   web:
