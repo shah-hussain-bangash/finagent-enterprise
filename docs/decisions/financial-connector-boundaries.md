@@ -1,0 +1,5 @@
+# Financial and source completeness decisions
+
+The synthetic calculation formats finite values exactly, with at least two fractional digits and no more than 18 supplied fractional digits. Formatting supports at most the active Decimal context's number of integer digits; arithmetic can still reject an inexact sum. These are technical bounds, not an approved currency precision or transaction limit. Currency-specific minor units, numeric bounds for real sources, ratio treatment, sign and refund conventions, thresholds and applicable policy must be agreed with the data and business owners.
+
+The transaction connector checks cursor exhaustion, reported totals, duplicate IDs, schema and requested time window. These checks do not establish that a changing source remained on one consistent snapshot across pages. Matching counts and timestamps cannot prove snapshot isolation. Until an approved source contract provides a snapshot token or equivalent consistency guarantee, its completeness status must not be interpreted as proof of an atomic source snapshot. Real-provider acceptance remains open.

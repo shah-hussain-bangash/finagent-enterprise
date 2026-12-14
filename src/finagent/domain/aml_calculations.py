@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_HALF_EVEN, Decimal, Inexact, localcontext
+from decimal import ROUND_HALF_EVEN, Decimal, Inexact, getcontext, localcontext
 from typing import Any
 
 from finagent.domain.money import Direction, Money, Txn, TxStatus, exact_add, posted_credit_totals
@@ -25,8 +25,17 @@ def fmt(amount: Decimal) -> str:
     exponent = amount.as_tuple().exponent
     if not isinstance(exponent, int) or exponent < -18:
         raise ValueError("amount must be finite with no more than 18 fractional digits")
-    cents = amount.quantize(CENT, rounding=ROUND_HALF_EVEN)
-    return str(cents) if cents == amount else format(amount, "f")
+    if not amount.is_zero() and amount.adjusted() >= getcontext().prec:
+        raise ValueError("amount exceeds the supported decimal precision")
+    if amount.is_zero():
+        return "-0.00" if amount.is_signed() else "0.00"
+    text = format(amount, "f")
+    whole, dot, fraction = text.partition(".")
+    if not dot:
+        return f"{whole}.00"
+    if not fraction[2:].strip("0"):
+        return f"{whole}.{fraction[:2].ljust(2, '0')}"
+    return text
 
 
 @dataclass(frozen=True)
