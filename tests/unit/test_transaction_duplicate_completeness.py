@@ -119,7 +119,8 @@ def test_pagination_metadata_changes_make_window_incomplete() -> None:
         result = TransactionConnector(client, timedelta(days=1)).fetch_window(
             "customer", start, start + timedelta(days=1)
         )
-        assert result.completeness.status == ("INCOMPLETE" if reason else "COMPLETE")
+        assert result.completeness.status == "INCOMPLETE"
+        assert "source_snapshot_consistency_unverified" in result.completeness.reasons
         if reason:
             assert reason in result.completeness.reasons
 
@@ -136,6 +137,46 @@ def test_empty_page_without_reported_total_is_not_complete() -> None:
     )
     assert result.completeness.status == "INCOMPLETE"
     assert "reported_total_missing" in result.completeness.reasons
+
+
+def test_consistent_counts_do_not_prove_a_stable_multi_page_snapshot() -> None:
+    start = datetime(2026, 9, 15, tzinfo=UTC)
+    common = {
+        "account_ref": "account-1",
+        "booking_time": "2026-09-15T12:00:00+00:00",
+        "value_date": "2026-09-15",
+        "amount": "100.00",
+        "currency": "AED",
+        "direction": "CREDIT",
+        "status": "POSTED",
+        "channel": "CASH",
+    }
+
+    class ChangingSource:
+        source = "synthetic"
+
+        def __init__(self) -> None:
+            self.pages = iter((["A", "B"], ["D", "X"]))
+
+        def request_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            ids = next(self.pages)
+            return {
+                "items": [dict(common, source_transaction_id=identifier) for identifier in ids],
+                "total_count": 4,
+                "as_of": start.isoformat(),
+                "schema_version": "1.0",
+                "next_cursor": "next" if ids == ["A", "B"] else None,
+            }
+
+    result = TransactionConnector(
+        cast(ConnectorHttpClient, ChangingSource()), timedelta(days=1)
+    ).fetch_window("customer", start, start + timedelta(days=1))
+    # The two source states were A,B,C,D and B,C,D,X; this result matches neither.
+    assert {item.source_transaction_id for item in result.items} == {"A", "B", "D", "X"}
+    assert result.completeness.unique == result.completeness.reported_total == 4
+    assert result.completeness.cursor_completed
+    assert result.completeness.status == "INCOMPLETE"
+    assert "source_snapshot_consistency_unverified" in result.completeness.reasons
 
 
 def test_malformed_page_metadata_cannot_prove_an_empty_window() -> None:

@@ -4,10 +4,9 @@ Field projection (DIR-021, SPR-019): each typed model keeps ONLY the allowlisted
 else the source sends is dropped before it can reach storage or a model. Every result carries
 `SourceMeta` (source, endpoint, retrieval time, as-of, schema version, freshness, content hash).
 
-Transactions (DIR-012): `fetch_window` follows the cursor to completion and returns a completeness
-proof. A window is COMPLETE only if the cursor chain ended, no page limit was hit, and the unique
-count equals the source's reported total; otherwise it is INCOMPLETE and must not be presented as
-the full investigation window.
+Transactions (DIR-012): `fetch_window` follows the cursor and checks page completeness. The current
+source contract does not guarantee a consistent snapshot across pages, so multi-page windows are
+INCOMPLETE even if cursor and count checks pass. They must not be presented as a full window.
 """
 
 from __future__ import annotations
@@ -277,6 +276,8 @@ class TransactionConnector(_Base):
             reasons.append("transaction_items_invalid")
         if len(schema_versions) > 1:
             reasons.append("schema_version_changed_between_pages")
+        if pages > 1:
+            reasons.append("source_snapshot_consistency_unverified")
         if not cursor_done:
             reasons.append("page_limit_reached_before_cursor_end")
         if len(items) != reported:
