@@ -1,6 +1,7 @@
 """The local restore helper must not replace existing databases."""
 
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,16 +9,50 @@ import pytest
 from scripts import backup_restore
 
 
-def test_backup_does_not_overwrite_an_existing_dump() -> None:
+def test_backup_does_not_overwrite_an_existing_dump(tmp_path: Path) -> None:
     with (
-        patch.object(Path, "mkdir"),
-        patch.object(Path, "open", side_effect=FileExistsError) as open_dump,
+        patch.object(backup_restore, "ROOT", tmp_path),
         patch.object(backup_restore, "_run") as run,
+        patch.object(backup_restore, "datetime") as clock,
+    ):
+        clock.now.return_value = datetime(2030, 1, 1, tzinfo=UTC)
+        path = backup_restore.backup()
+        path.write_bytes(b"existing synthetic backup")
+        run.reset_mock()
+        with pytest.raises(FileExistsError):
+            backup_restore.backup()
+        run.assert_not_called()
+        assert path.read_bytes() == b"existing synthetic backup"
+
+
+def test_failed_backup_does_not_publish_partial_dump(tmp_path: Path) -> None:
+    def fail_after_write(argv: list[str], **kwargs: object) -> None:
+        kwargs["stdout"].write(b"partial synthetic dump")  # type: ignore[union-attr]
+        raise subprocess.CalledProcessError(1, argv)
+
+    with (
+        patch.object(backup_restore, "ROOT", tmp_path),
+        patch.object(backup_restore, "_run", side_effect=fail_after_write),
+        pytest.raises(subprocess.CalledProcessError),
+    ):
+        backup_restore.backup()
+    assert list((tmp_path / "var" / "backups").iterdir()) == []
+
+
+def test_backup_race_never_replaces_existing_dump(tmp_path: Path) -> None:
+    def lose_race(src: Path, dest: Path) -> None:
+        dest.write_bytes(b"another synthetic backup")
+        raise FileExistsError(dest)
+
+    with (
+        patch.object(backup_restore, "ROOT", tmp_path),
+        patch.object(backup_restore, "_run"),
+        patch.object(backup_restore.os, "link", side_effect=lose_race),
         pytest.raises(FileExistsError),
     ):
         backup_restore.backup()
-    assert open_dump.call_args.args == ("xb",)
-    run.assert_not_called()
+    paths = list((tmp_path / "var" / "backups").iterdir())
+    assert len(paths) == 1 and paths[0].read_bytes() == b"another synthetic backup"
 
 
 def test_existing_target_is_never_dropped_or_restored() -> None:

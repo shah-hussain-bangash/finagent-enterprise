@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,9 +30,16 @@ def _run(argv: list[str], **kw: Any) -> None:
 def backup() -> Path:
     out = ROOT / "var" / "backups" / f"finagent-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.dump"
     out.parent.mkdir(parents=True, exist_ok=True)
-    # Fail closed if two backups choose the same timestamp; never replace an earlier dump.
-    with out.open("xb") as fh:
-        _run([*DOCKER, "pg_dump", "-U", "finagent", "-Fc", "finagent"], stdout=fh)
+    # Write under a temporary name so an interrupted dump cannot look complete.
+    # The hard link publishes atomically without replacing an existing backup,
+    # including when another process wins the race after the preliminary check.
+    if out.exists():
+        raise FileExistsError(out)
+    with tempfile.TemporaryDirectory(prefix=".finagent-backup-", dir=out.parent) as staging:
+        staged = Path(staging) / "backup.partial"
+        with staged.open("xb") as fh:
+            _run([*DOCKER, "pg_dump", "-U", "finagent", "-Fc", "finagent"], stdout=fh)
+        os.link(staged, out)
     print(f"backup written: {out} ({out.stat().st_size} bytes)")
     return out
 
