@@ -150,6 +150,36 @@ def test_blocking_gap_waits_for_evidence_then_continues(env: Env) -> None:
     assert drain(worker, env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
 
 
+@pytest.mark.req("FR-015", "FR-005", "DIR-012")
+@pytest.mark.release_blocker
+def test_unverified_transaction_pages_block_investigation(env: Env, monkeypatch: Any) -> None:
+    from finagent.integrations import factory
+    from finagent.integrations.sources import TransactionConnector
+
+    def paged_transactions(client: Any, max_age: timedelta) -> TransactionConnector:
+        return TransactionConnector(client, max_age, page_size=5)
+
+    monkeypatch.setattr(factory, "TransactionConnector", paged_transactions)
+    case_id, analyst = env.case()
+    run_id = env.start(case_id, analyst)
+    worker = env.make_worker(**env.over)
+
+    assert drain(worker, env.db, run_id, {"WAITING_EVIDENCE"}) == "WAITING_EVIDENCE"
+    case = ok(env.client.get(f"/api/v1/cases/{case_id}", headers=env.token(analyst)))
+    assert case["status"] == "BLOCKED"
+    assert "SOURCE_INCOMPLETE:TRANSACTIONS" in case["blocked_reason"]
+    with transaction(session_factory(env.db)) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "TRANSACTIONS",
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None and item.completeness == "INCOMPLETE"
+        assert session.scalar(select(func.count()).select_from(Report)) == 0
+
+
 @pytest.mark.req("AER-037", "SPR-031", "BR-007", "AER-018")
 @pytest.mark.release_blocker
 def test_authority_boundary_in_agent_output_escalates_the_run(env: Env) -> None:
