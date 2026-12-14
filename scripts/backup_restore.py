@@ -54,23 +54,33 @@ def restore(dump: Path, target: str) -> None:
     psql = [*DOCKER, "psql", "-U", "finagent", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c"]
     # CREATE fails atomically if the target exists; never delete an existing database.
     _run([*psql, f'CREATE DATABASE "{target}" OWNER finagent'])
-    with dump.open("rb") as fh:
-        _run([*DOCKER, "pg_restore", "-U", "finagent", "-d", target, "--no-owner"], stdin=fh)
-    port = os.environ.get("FINAGENT_PG_HOST_PORT", "5432")
-    url = f"postgresql+psycopg://finagent:finagent@127.0.0.1:{port}/{target}"
-    env = {**os.environ, "FINAGENT_MIGRATION_DATABASE_URL": url, "FINAGENT_DATABASE_URL": url}
-    _run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env)
-    from finagent.database.models import Tenant
-    from finagent.database.session import session_factory, transaction
-    from finagent.services.audit_service.writer import verify_chain
+    try:
+        with dump.open("rb") as fh:
+            _run(
+                [*DOCKER, "pg_restore", "-U", "finagent", "-d", target, "--no-owner", "--exit-on-error"],
+                stdin=fh,
+            )
+        port = os.environ.get("FINAGENT_PG_HOST_PORT", "5432")
+        url = f"postgresql+psycopg://finagent:finagent@127.0.0.1:{port}/{target}"
+        env = {**os.environ, "FINAGENT_MIGRATION_DATABASE_URL": url, "FINAGENT_DATABASE_URL": url}
+        _run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env)
+        from finagent.database.models import Tenant
+        from finagent.database.session import session_factory, transaction
+        from finagent.services.audit_service.writer import verify_chain
 
-    with transaction(session_factory(url)) as s:
-        for tenant in s.query(Tenant).all():
-            ok = verify_chain(s, tenant.id)
-            print(f"audit chain {tenant.slug}: {'OK' if ok else 'BROKEN'}")
-            if not ok:
-                raise SystemExit(1)
-    print(f"restored into {target}; re-apply holds/deletions recorded after the backup before use")
+        with transaction(session_factory(url)) as s:
+            for tenant in s.query(Tenant).all():
+                ok = verify_chain(s, tenant.id)
+                print(f"audit chain {tenant.slug}: {'OK' if ok else 'BROKEN'}")
+                if not ok:
+                    raise SystemExit(1)
+        print(f"restored into {target}; re-apply holds/deletions recorded after the backup before use")
+    except BaseException:
+        print(
+            f"restore failed: new database {target} may be incomplete; it was not deleted",
+            file=sys.stderr,
+        )
+        raise
 
 
 def main() -> None:

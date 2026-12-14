@@ -339,6 +339,13 @@
   replace: "    _run([*psql, f'DROP DATABASE IF EXISTS \"{target}\"'])\n    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
   tests: [tests/unit/test_backup_restore_safety.py::test_existing_target_is_never_dropped_or_restored]
 
+- id: restore-stops-on-sql-error
+  control: restore stops after the first SQL error
+  file: scripts/backup_restore.py
+  find: '"--no-owner", "--exit-on-error"'
+  replace: '"--no-owner"'
+  tests: [tests/unit/test_backup_restore_safety.py::test_restore_stops_on_sql_error_and_warns_about_new_target]
+
 - id: backup-must-not-overwrite
   control: backup never replaces an existing dump
   file: scripts/backup_restore.py

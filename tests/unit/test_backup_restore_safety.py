@@ -60,6 +60,24 @@ def test_backup_race_never_replaces_existing_dump(tmp_path: Path) -> None:
     assert len(paths) == 1 and paths[0].read_bytes() == b"another synthetic backup"
 
 
+def test_restore_stops_on_sql_error_and_warns_about_new_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dump = tmp_path / "synthetic.dump"
+    dump.write_bytes(b"synthetic archive")
+    failure = subprocess.CalledProcessError(1, "pg_restore")
+    with (
+        patch.object(backup_restore, "_run", side_effect=[None, failure]) as run,
+        pytest.raises(subprocess.CalledProcessError),
+    ):
+        backup_restore.restore(dump, "synthetic_new_target")
+    assert run.call_count == 2
+    command = run.call_args.args[0]
+    assert "pg_restore" in command and "--exit-on-error" in command
+    assert "DROP DATABASE" not in str(run.call_args_list)
+    assert "synthetic_new_target may be incomplete; it was not deleted" in capsys.readouterr().err
+
+
 def test_existing_target_is_never_dropped_or_restored() -> None:
     with (
         patch.object(Path, "is_file", return_value=True),
