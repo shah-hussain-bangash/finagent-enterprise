@@ -623,3 +623,10 @@
   find: 'input_digest(row, document.get("window"), unordered_transactions=True)'
   replace: 'input_digest(row, document.get("window"), unordered_transactions=False)'
   tests: [tests/unit/test_evaluation_dataset_control.py::DatasetControlTests::test_reordered_transaction_values_cannot_cross_splits]
+
+- id: evaluation-shared-transaction-set
+  control: identical transaction sets cannot cross splits through metadata changes
+  file: src/finagent/evaluation/dataset_control.py
+  find: 'transaction_set = digest(transactions)'
+  replace: 'transaction_set = digest([name, transactions])'
+  tests: [tests/unit/test_evaluation_dataset_control.py::DatasetControlTests::test_same_transaction_set_cannot_cross_splits_with_changed_metadata]

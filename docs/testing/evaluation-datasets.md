@@ -21,8 +21,10 @@ by this change, and the complete AER-030 requirement remains unfinished.
   or retired registrations. Case-only label changes do not evade this check.
 - Exact input reuse across splits is rejected even when scenario/transaction IDs,
   expected labels or family labels are changed. For currently registered datasets,
-  the same transaction values are also checked independent of transaction order,
-  while preserving duplicate counts. Historical registrations retain their original
+  identical nonempty transaction sets are also checked independent of IDs, order,
+  capability or window metadata, while preserving duplicate counts. This does not
+  detect overlapping subsets or equivalent values written in different formats.
+  Historical registrations retain their original
   exact-input hashes; they cannot be retrospectively checked for reordered transactions
   without their original contents. These checks do not detect every semantic near
   duplicate. Lineage declarations still require independent review.

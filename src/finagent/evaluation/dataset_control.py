@@ -147,6 +147,7 @@ def validate_catalog(
             owners[token] = split
     controls: dict[str, dict[str, Any]] = {}
     current_inputs: dict[str, str] = {}
+    current_transaction_sets: dict[str, str] = {}
     present = {entry.get("split") for entry in entries.values() if isinstance(entry, dict)}
     for name, document in documents.items():
         entry = entries[name]
@@ -179,6 +180,16 @@ def validate_catalog(
             if normalized in current_inputs and current_inputs[normalized] != entry["split"]:
                 raise DatasetControlError("Cross-split reordered transaction input leakage detected.")
             current_inputs[normalized] = entry["split"]
+            if row.get("transactions"):
+                transactions = [transaction[1:] for transaction in row["transactions"]]
+                transactions.sort(key=lambda value: json.dumps(value, sort_keys=True, separators=(",", ":")))
+                transaction_set = digest(transactions)
+                if (
+                    transaction_set in current_transaction_sets
+                    and current_transaction_sets[transaction_set] != entry["split"]
+                ):
+                    raise DatasetControlError("Cross-split transaction set leakage detected.")
+                current_transaction_sets[transaction_set] = entry["split"]
         controls[name] = {
             "catalog_sha256": digest(catalog),
             "content_sha256": entry["content_sha256"],
