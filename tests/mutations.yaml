@@ -342,9 +342,9 @@
 - id: backup-must-not-overwrite
   control: backup never replaces an existing dump
   file: scripts/backup_restore.py
-  find: '    with out.open("xb") as fh:'
-  replace: '    with out.open("wb") as fh:'
-  tests: [tests/unit/test_backup_restore_safety.py::test_backup_does_not_overwrite_an_existing_dump]
+  find: '        os.link(staged, out)'
+  replace: '        os.replace(staged, out)'
+  tests: [tests/unit/test_backup_restore_safety.py::test_backup_race_never_replaces_existing_dump]
 
 - id: retry-only-transient
   control: permanent connector errors are never retried

@@ -40,14 +40,19 @@ def test_failed_backup_does_not_publish_partial_dump(tmp_path: Path) -> None:
 
 
 def test_backup_race_never_replaces_existing_dump(tmp_path: Path) -> None:
-    def lose_race(src: Path, dest: Path) -> None:
-        dest.write_bytes(b"another synthetic backup")
-        raise FileExistsError(dest)
+    original_exists = Path.exists
+
+    def concurrent_backup(path: Path) -> bool:
+        if path.suffix == ".dump":
+            # Another writer creates the final path just after our check.
+            path.write_bytes(b"another synthetic backup")
+            return False
+        return original_exists(path)
 
     with (
         patch.object(backup_restore, "ROOT", tmp_path),
         patch.object(backup_restore, "_run"),
-        patch.object(backup_restore.os, "link", side_effect=lose_race),
+        patch.object(Path, "exists", autospec=True, side_effect=concurrent_backup),
         pytest.raises(FileExistsError),
     ):
         backup_restore.backup()
