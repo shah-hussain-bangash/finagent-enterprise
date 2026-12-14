@@ -42,7 +42,7 @@ def wait_http(url: str, timeout: float = 60) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if httpx.get(url, timeout=2).status_code < 500:
+            if httpx.get(url, timeout=2).status_code == 200:
                 return
         except httpx.HTTPError:
             pass
@@ -58,7 +58,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
 
     ocr_backend = "tesseract" if getattr(request, "param", None) == "cheque_ocr" else "none"
     settings = make_settings(bank_base_url=bank.url, ocr_backend=ocr_backend)
-    api_port, web_port = free_port(), free_port()
+    api_port = free_port()
     server = uvicorn.Server(
         uvicorn.Config(create_app(settings), host="127.0.0.1", port=api_port, log_level="warning")
     )
@@ -112,6 +112,8 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
             },
         )
         proxy.start()
+    # Allocate the web port after the optional proxy has bound its port.
+    web_port = free_port()
     npx = shutil.which("npx") or shutil.which("npx.cmd")
     assert npx, "npx not found"
     env = {
