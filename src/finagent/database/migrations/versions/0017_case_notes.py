@@ -1,6 +1,7 @@
 """Add append-only case notes. Revision 0017."""
 
 from alembic import op
+from sqlalchemy import text
 
 from finagent.database.grants import apply_app_grants
 
@@ -43,5 +44,19 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Hold an exclusive lock until the migration transaction ends, preventing a
+    # note from being inserted between the emptiness check and table removal.
+    op.execute("LOCK TABLE case_notes, case_note_payloads IN ACCESS EXCLUSIVE MODE")
+    has_notes = (
+        op.get_bind()
+        .execute(
+            text("SELECT EXISTS (SELECT 1 FROM case_notes) OR EXISTS (SELECT 1 FROM case_note_payloads)")
+        )
+        .scalar_one()
+    )
+    if has_notes:
+        raise RuntimeError(
+            "Cannot downgrade 0017 while case notes or payloads exist; restore or forward-fix."
+        )
     op.drop_table("case_note_payloads")
     op.drop_table("case_notes")

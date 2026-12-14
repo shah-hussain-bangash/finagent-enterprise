@@ -630,3 +630,10 @@
   find: 'transaction_set = digest(transactions)'
   replace: 'transaction_set = digest([name, transactions])'
   tests: [tests/unit/test_evaluation_dataset_control.py::DatasetControlTests::test_same_transaction_set_cannot_cross_splits_with_changed_metadata]
+
+- id: case-note-downgrade-guard
+  control: populated case-note tables cannot be downgraded away
+  file: src/finagent/database/migrations/versions/0017_case_notes.py
+  find: '    if has_notes:'
+  replace: '    if False:'
+  tests: [tests/integration/test_case_note_downgrade_safety.py::test_populated_note_tables_block_downgrade]
