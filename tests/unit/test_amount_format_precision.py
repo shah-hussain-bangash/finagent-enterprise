@@ -53,7 +53,17 @@ class AmountFormatTests(unittest.TestCase):
         start = datetime(2026, 1, 1, tzinfo=UTC)
         for value in ("0", "-1"):
             calculation = compute(
-                [],
+                [
+                    {
+                        "source_transaction_id": "synthetic-credit",
+                        "amount": "10.00",
+                        "currency": "AED",
+                        "direction": "CREDIT",
+                        "status": "POSTED",
+                        "channel": "TRANSFER",
+                        "value_date": "2026-01-01",
+                    }
+                ],
                 threshold=Threshold(Decimal(1000), "AED", Decimal(10)),
                 window_start=start,
                 window_end=start + timedelta(days=1),
