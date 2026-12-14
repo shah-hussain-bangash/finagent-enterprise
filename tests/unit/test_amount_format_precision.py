@@ -49,6 +49,47 @@ class AmountFormatTests(unittest.TestCase):
             "9999999999999999999999999999.00",
         )
 
+    def test_nonpositive_expected_turnover_is_disclosed_without_ratio(self):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        for value in ("0", "-1"):
+            calculation = compute(
+                [],
+                threshold=Threshold(Decimal(1000), "AED", Decimal(10)),
+                window_start=start,
+                window_end=start + timedelta(days=1),
+                expected_turnover={"currency": "AED", "amount": value},
+            )
+            self.assertNotIn("credit_to_expected_ratio_AED", calculation.values)
+            self.assertTrue(any("not positive" in note for note in calculation.disclosures))
+
+    def test_ratio_uses_half_even_and_does_not_combine_currencies(self):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        for amount, expected_ratio in (("125", "0.12"), ("135", "0.14")):
+            items = [
+                {
+                    "source_transaction_id": currency,
+                    "amount": value,
+                    "currency": currency,
+                    "direction": "CREDIT",
+                    "status": "POSTED",
+                    "channel": "TRANSFER",
+                    "value_date": "2026-01-01",
+                }
+                for currency, value in (("AED", amount), ("USD", "999"))
+            ]
+            result = compute(
+                items,
+                threshold=Threshold(Decimal(1000), "AED", Decimal(10)),
+                window_start=start,
+                window_end=start + timedelta(days=1),
+                expected_turnover={"currency": "AED", "amount": "1000"},
+            )
+            self.assertEqual(result.values["credit_to_expected_ratio_AED"].value, expected_ratio)
+            self.assertNotIn("credit_to_expected_ratio_USD", result.values)
+            self.assertTrue(
+                any("USD" in note and "no conversion rule" in note for note in result.disclosures)
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

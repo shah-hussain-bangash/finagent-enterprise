@@ -198,6 +198,11 @@ def compute(
             "profile",
         )
         observed = credits.totals.get(ccy)
+        if expected <= 0:
+            out.disclosures.append(
+                f"Expected monthly turnover ({ccy}) is not positive; "
+                "the credit-to-expected ratio was not calculated."
+            )
         if observed is not None and expected > 0:
             ratio = (observed.amount / expected).quantize(CENT, rounding=ROUND_HALF_EVEN)
             out.add(
