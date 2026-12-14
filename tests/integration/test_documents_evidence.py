@@ -664,8 +664,9 @@ def test_case_note_history_pages_remain_stable_when_new_note_is_added(client, to
 
 def test_document_retention_intent_is_durable_and_never_deletes(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
     from finagent.core.errors import AppError
+    from finagent.database.models import ExternalOperation
     from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
-    from finagent.services.governance_service.document_retention_intent import prepare_intent
+    from finagent.services.governance_service.document_retention_intent import OPERATION_TYPE, prepare_intent
     from tests.helpers import principal
 
     case_id, analyst = case
@@ -698,6 +699,34 @@ def test_document_retention_intent_is_durable_and_never_deletes(client, token, d
             ),
             {"tenant": tenant},
         )
+    # A failure after the intent and audit write must roll both back and leave
+    # the separately stored encrypted document readable.
+    with pytest.raises(RuntimeError, match="synthetic rollback"), transaction(factory) as session:
+        prepared = prepare_intent(session, ctx, version_id)
+        assert prepared["deletion_dispatched"] is False
+        raise RuntimeError("synthetic rollback")
+    with transaction(factory) as session:
+        assert (
+            session.scalar(
+                select(ExternalOperation).where(
+                    ExternalOperation.tenant_id == tenant,
+                    ExternalOperation.operation_type == OPERATION_TYPE,
+                    ExternalOperation.operation_key == f"document-version:{version_id}",
+                )
+            )
+            is None
+        )
+        assert not session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "DOCUMENT_RETENTION_INTENT_PREPARED",
+                AuditEvent.case_id == uuid.UUID(case_id),
+            )
+        ).all()
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None and version.storage_key is not None
+        preserved_key = version.storage_key
+    assert client.app.state.document_ports.store.get(preserved_key) == fx.passport_pdf()
+
     with transaction(factory) as session:
         first = prepare_intent(session, ctx, version_id)
     with transaction(factory) as session:
