@@ -38,14 +38,19 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def wait_http(url: str, timeout: float = 60) -> None:
+def wait_http(url: str, timeout: float = 60, process: subprocess.Popen[Any] | None = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if process is not None and (code := process.poll()) is not None:
+            raise RuntimeError(f"Browser web server exited during startup (exit {code})")
         try:
-            if httpx.get(url, timeout=2).status_code == 200:
-                return
+            ready = httpx.get(url, timeout=2).status_code == 200
         except httpx.HTTPError:
-            pass
+            ready = False
+        if process is not None and (code := process.poll()) is not None:
+            raise RuntimeError(f"Browser web server exited during startup (exit {code})")
+        if ready:
+            return
         time.sleep(0.5)
     raise RuntimeError(f"{url} did not come up")
 
@@ -144,7 +149,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
     worker_thread = threading.Thread(target=loop, daemon=True)
     worker_thread.start()
     try:
-        wait_http(f"http://127.0.0.1:{web_port}/signin", timeout=90)
+        wait_http(f"http://127.0.0.1:{web_port}/signin", timeout=90, process=web)
         yield {
             "web": f"http://127.0.0.1:{web_port}",
             "api": f"http://127.0.0.1:{api_port}",
