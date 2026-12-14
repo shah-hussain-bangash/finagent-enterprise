@@ -616,3 +616,10 @@
   find: '_DOCUMENT_RETENTION_RECONCILIATION_READY = False'
   replace: '_DOCUMENT_RETENTION_RECONCILIATION_READY = True'
   tests: [tests/integration/test_governance.py::test_document_retention_fails_closed_even_when_config_enabled]
+
+- id: evaluation-reordered-input-leakage
+  control: reordered transaction inputs cannot cross current dataset splits
+  file: src/finagent/evaluation/dataset_control.py
+  find: 'input_digest(row, document.get("window"), unordered_transactions=True)'
+  replace: 'input_digest(row, document.get("window"), unordered_transactions=False)'
+  tests: [tests/unit/test_evaluation_dataset_control.py::DatasetControlTests::test_reordered_transaction_values_cannot_cross_splits]

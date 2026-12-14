@@ -86,6 +86,48 @@ class DatasetControlTests(unittest.TestCase):
         with self.assertRaisesRegex(DatasetControlError, "input leakage"):
             validate_catalog(documents, catalog)
 
+    def test_reordered_transaction_values_cannot_cross_splits(self) -> None:
+        documents, catalog = fixtures()
+        documents["fixture-1"]["capability_scenarios"][0]["transactions"] = [
+            ["first", "1", "AED"],
+            ["second", "2", "AED"],
+        ]
+        documents["fixture-2"]["capability_scenarios"][0]["transactions"] = [
+            ["renamed-second", "2", "AED"],
+            ["renamed-first", "1", "AED"],
+        ]
+        for index, name in enumerate(("fixture-1", "fixture-2")):
+            old = catalog["datasets"][name]
+            replacement = record_for(name, documents[name], old["split"], old["lineages"], old["reason"])
+            catalog["datasets"][name] = replacement
+            catalog["history"][index] = replacement
+        with self.assertRaisesRegex(DatasetControlError, "reordered transaction input leakage"):
+            validate_catalog(documents, catalog)
+
+        # A changed transaction is not the same multiset.
+        documents["fixture-2"]["capability_scenarios"][0]["transactions"][0][1] = "3"
+        old = catalog["datasets"]["fixture-2"]
+        replacement = record_for(
+            "fixture-2", documents["fixture-2"], old["split"], old["lineages"], old["reason"]
+        )
+        catalog["datasets"]["fixture-2"] = replacement
+        catalog["history"][1] = replacement
+        validate_catalog(documents, catalog)
+
+    def test_transaction_duplicate_counts_are_preserved(self) -> None:
+        documents, catalog = fixtures()
+        documents["fixture-1"]["capability_scenarios"][0]["transactions"] = [
+            ["first", "1", "AED"],
+            ["second", "1", "AED"],
+        ]
+        documents["fixture-2"]["capability_scenarios"][0]["transactions"] = [["other", "1", "AED"]]
+        for index, name in enumerate(("fixture-1", "fixture-2")):
+            old = catalog["datasets"][name]
+            replacement = record_for(name, documents[name], old["split"], old["lineages"], old["reason"])
+            catalog["datasets"][name] = replacement
+            catalog["history"][index] = replacement
+        validate_catalog(documents, catalog)
+
     def test_unregistered_content_change_is_rejected(self) -> None:
         documents, catalog = fixtures()
         documents["fixture-1"]["capability_scenarios"][0]["expect"] = {"changed": True}
