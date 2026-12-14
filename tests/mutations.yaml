@@ -609,3 +609,10 @@
   find: "            if not promoted:  # fail closed before any provider call (AER-031..034)"
   replace: "            if False:"
   tests: [tests/integration/test_governance.py::test_unpromoted_configuration_fails_closed]
+
+- id: document-retention-guard
+  control: document blob retention remains unavailable even when configured
+  file: src/finagent/services/governance_service/retention.py
+  find: '_DOCUMENT_RETENTION_RECONCILIATION_READY = False'
+  replace: '_DOCUMENT_RETENTION_RECONCILIATION_READY = True'
+  tests: [tests/integration/test_governance.py::test_document_retention_fails_closed_even_when_config_enabled]

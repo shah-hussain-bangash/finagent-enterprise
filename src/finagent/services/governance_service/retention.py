@@ -2,8 +2,9 @@
 
 No retention period is assumed. Each record class has a rule that stays NOT_SET until the owner
 approves a period; `evaluate` is a DRY RUN that lists what an APPROVED rule would make eligible,
-excluding every case under an active legal hold. Separate document and evidence deletion paths exist
-behind a disabled-by-default execution setting; case-note deletion is not implemented.
+excluding every case under an active legal hold. Document deletion is unavailable pending a safe
+reconciliation design; evidence deletion is behind a disabled-by-default execution setting, and
+case-note deletion is not implemented.
 """
 
 from __future__ import annotations
@@ -36,6 +37,11 @@ from finagent.documents.storage import BlobStore
 from finagent.security.authorization.policy import Permission, PrincipalContext, require
 from finagent.services.audit_service import writer as audit
 from finagent.services.case_service.queries import load_scoped_case
+
+# No configuration flag may enable the legacy external-blob deletion path until
+# committed intent, reconciliation, hold races and recovery have been verified.
+_DOCUMENT_RETENTION_RECONCILIATION_READY = False
+
 
 RECORD_CLASSES = (
     ("case_record", "CASE_COMPLETED_OR_CANCELLED", "logical-delete+purge-content"),
@@ -267,6 +273,12 @@ def execute_document_content(
         raise AppError(
             ErrorCode.FEATURE_DISABLED,
             "Retention execution is disabled.",
+        )
+
+    if not _DOCUMENT_RETENTION_RECONCILIATION_READY:
+        raise AppError(
+            ErrorCode.FEATURE_DISABLED,
+            "Document retention execution is unavailable pending safe reconciliation.",
         )
 
     ensure_rules(session, ctx.tenant_id)

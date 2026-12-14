@@ -57,14 +57,15 @@ rollbacks, larger workloads, and recovery in the target environment remain unver
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the
 audit hash-chain check. Before granting access to a restored copy, re-apply deletions and legal holds
 recorded after the backup time (DIR-035, SPR-025). Verify `legal_holds` and `retention_rules`
-against the authoritative current system. Document-content and evidence-payload retention execution
-paths exist and are disabled by default; case-note deletion is not implemented. Restoring a database
+against the authoritative current system. Document-content retention execution is blocked regardless
+of the execution setting; evidence-payload execution is disabled by default. Case-note deletion is not implemented. Restoring a database
 does not automatically reconcile deleted blob bytes, content in backups, or later legal holds.
 
 ## Document retention recovery limitation
 
-The document-content execution path deletes external blobs before its database transaction commits.
-If a later operation or commit fails, the database updates and audit events can roll back even though
+The legacy document-content execution code deletes external blobs before its database transaction commits.
+A code-level guard now blocks this path even when the execution setting is enabled. If the guard were
+removed without a redesign, a later operation or commit failure could roll back database updates and audit events even though
 the blob is already gone. Repeating an idempotent delete does not recover the bytes or prove an audit
 record was committed. If a hold is placed after such a failure, it cannot restore the missing content.
 Keep retention execution disabled until an approved reconciliation design, audit evidence, backup
