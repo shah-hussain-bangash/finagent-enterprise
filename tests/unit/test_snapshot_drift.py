@@ -12,6 +12,7 @@ def test_snapshot_drift_detects_removed_changed_and_new_sources(monkeypatch) -> 
             source_type=source,
             source_ref=reference,
             content_hash=digest,
+            source_system="synthetic",
             freshness="FRESH",
             completeness="COMPLETE",
         )
