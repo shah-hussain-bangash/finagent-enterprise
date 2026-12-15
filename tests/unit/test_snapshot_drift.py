@@ -16,8 +16,14 @@ def test_snapshot_drift_detects_removed_changed_and_new_sources(monkeypatch) -> 
             completeness="COMPLETE",
         )
 
-    recorded = [item("DOCUMENT_EXTRACTION", "removed", "a"), item("SANCTIONS_SUMMARY", "same", "b")]
-    current = [item("SANCTIONS_SUMMARY", "same", "c"), item("KYC_DOCUMENT_LIST", "new", "d")]
+    recorded = [
+        item("DOCUMENT_EXTRACTION", "removed", "a"),
+        item("SANCTIONS_SUMMARY", "same", "b"),
+    ]
+    current = [
+        item("SANCTIONS_SUMMARY", "same", "c"),
+        item("KYC_DOCUMENT_LIST", "new", "d"),
+    ]
     monkeypatch.setattr(review, "snapshot_items", lambda *_args: recorded)
     monkeypatch.setattr(review, "current_items", lambda *_args: current)
 
@@ -26,4 +32,3 @@ def test_snapshot_drift_detects_removed_changed_and_new_sources(monkeypatch) -> 
         "NEW:KYC_DOCUMENT_LIST",
         "REMOVED:DOCUMENT_EXTRACTION",
     ]
-
