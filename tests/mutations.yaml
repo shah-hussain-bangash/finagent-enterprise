@@ -637,3 +637,10 @@
   find: '    if has_notes:'
   replace: '    if False:'
   tests: [tests/integration/test_case_note_downgrade_safety.py::test_populated_note_tables_block_downgrade]
+
+- id: case-note-downgrade-lock
+  control: note writes cannot race the downgrade emptiness check
+  file: src/finagent/database/migrations/versions/0017_case_notes.py
+  find: '    op.execute("LOCK TABLE case_notes, case_note_payloads IN ACCESS EXCLUSIVE MODE")'
+  replace: '    pass  # synthetic mutation removes lock'
+  tests: [tests/integration/test_case_note_downgrade_safety.py::test_concurrent_note_insert_cannot_race_empty_downgrade]

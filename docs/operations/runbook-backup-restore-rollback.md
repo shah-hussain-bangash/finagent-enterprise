@@ -32,8 +32,9 @@ On a separate restored copy, downgrading migration 0017 and reapplying it took a
 seconds respectively; the synthetic report/snapshot link and one-event audit chain remained.
 **Migration 0017 downgrade previously dropped case-note tables even when populated.** The current
 migration code locks both tables and refuses the downgrade if either contains rows; with both empty,
-it still drops the tables. Older copies of the migration lack this guard, and this check does not make
-other downgrades or rolling application versions safe. Prefer a forward fix or a verified restore to a
+it still drops the tables. A synthetic PostgreSQL regression checks that a concurrent note insert is
+blocked between the empty check and table removal. Older copies of the migration lack this guard, and
+this check does not make other downgrades or rolling application versions safe. Prefer a forward fix or a verified restore to a
 new target when notes exist. A fresh PostgreSQL instance initially failed restore because the
 `finagent_app` role referenced by backup grants was absent; provisioning that role before a new
 restore target resolved the test. The source was the candidate based
