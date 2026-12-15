@@ -644,3 +644,10 @@
   find: '    op.execute("LOCK TABLE case_notes, case_note_payloads IN ACCESS EXCLUSIVE MODE")'
   replace: '    pass  # synthetic mutation removes lock'
   tests: [tests/integration/test_case_note_downgrade_safety.py::test_concurrent_note_insert_cannot_race_empty_downgrade]
+
+- id: evidence-quality-versioning
+  control: freshness and completeness changes cannot reuse stale evidence
+  file: src/finagent/services/evidence_service/items.py
+  find: 'current.freshness != data.freshness or current.completeness != data.completeness'
+  replace: 'False'
+  tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]

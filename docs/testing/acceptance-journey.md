@@ -36,3 +36,8 @@ case through the web UI in Chromium).
 
 Run: `python scripts/tasks.py test` (all) or
 `python -m pytest tests/e2e -q` with `FINAGENT_TEST_DATABASE_URL` and `FINAGENT_APP_DB_PASSWORD` set.
+
+Evidence freshness or completeness changes are material even when the source payload and as-of
+time are unchanged. The connected review is invalidated and the case returns to rework; an identical
+re-fetch of the new quality state reuses its version. This is a synthetic workflow safeguard, not
+a determination that the source or review is institutionally accepted.
