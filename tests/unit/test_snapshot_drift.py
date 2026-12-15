@@ -9,7 +9,11 @@ from finagent.services.review_service import review
 def test_snapshot_drift_detects_removed_changed_and_new_sources(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     def item(source: str, reference: str, digest: str) -> SimpleNamespace:
         return SimpleNamespace(
-            source_type=source, source_ref=reference, content_hash=digest, freshness="FRESH", completeness="COMPLETE"
+            source_type=source,
+            source_ref=reference,
+            content_hash=digest,
+            freshness="FRESH",
+            completeness="COMPLETE",
         )
 
     recorded = [item("DOCUMENT_EXTRACTION", "removed", "a"), item("SANCTIONS_SUMMARY", "same", "b")]
