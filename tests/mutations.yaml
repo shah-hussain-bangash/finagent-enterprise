@@ -448,7 +448,7 @@
 - id: material-change-detection
   control: content changes are reported as material (FR-006)
   file: src/finagent/services/evidence_service/items.py
-  find: "    material = current is not None and current.content_hash != content_hash"
+  find: "    material = content_changed or quality_changed"
   replace: "    material = False"
   tests: [tests/integration/test_documents_evidence.py::test_refetch_versions_only_on_change_and_flags_material_changes, tests/integration/test_documents_evidence.py::test_field_correction_keeps_original_and_versions_evidence]
 
