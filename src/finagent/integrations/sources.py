@@ -34,6 +34,7 @@ from finagent.services.workflow_service.external_ops import (
 class Freshness(StrEnum):
     FRESH = "FRESH"
     STALE = "STALE"
+    UNKNOWN = "UNKNOWN"
 
 
 class SourceMeta(BaseModel):
@@ -166,13 +167,20 @@ class _Base:
     def _meta(self, body: dict[str, Any], endpoint: str, content: Any) -> SourceMeta:
         now = datetime.now(UTC)
         as_of = datetime.fromisoformat(str(body["as_of"]))
+        freshness = (
+            Freshness.UNKNOWN
+            if as_of > now
+            else Freshness.STALE
+            if now - as_of > self._max_age
+            else Freshness.FRESH
+        )
         return SourceMeta(
             source_system=self._c.source,
             endpoint=endpoint,
             retrieved_at=now,
             as_of=as_of,
             schema_version=str(body["schema_version"]),
-            freshness=Freshness.STALE if now - as_of > self._max_age else Freshness.FRESH,
+            freshness=freshness,
             content_hash=_hash(content),
         )
 
@@ -309,6 +317,10 @@ class TransactionConnector(_Base):
             "customers.transactions",
             [t.model_dump(mode="json") for t in items],
         )
+        # A future timestamp on any page makes freshness unverifiable, even if the
+        # oldest page is valid and is retained as the conservative source as-of.
+        if any(as_of > meta.retrieved_at for as_of in as_ofs):
+            meta = meta.model_copy(update={"freshness": Freshness.UNKNOWN})
         return TransactionWindow(customer_ref=customer_ref, items=items, completeness=completeness, meta=meta)
 
 
