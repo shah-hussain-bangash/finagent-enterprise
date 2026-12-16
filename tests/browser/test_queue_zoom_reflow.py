@@ -1,5 +1,7 @@
 """Simulated CSS zoom check; real browser zoom and accessibility review remain necessary."""
 
+from pathlib import Path
+
 import pytest
 
 from tests.browser.test_ui_journey import sign_in, stack  # noqa: F401
@@ -20,8 +22,12 @@ def test_filter_at_simulated_200_percent(stack, identity, path, label):  # type:
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
+        tracing = False
+        passed = False
         try:
             page = browser.new_page(viewport={"width": 640, "height": 900})
+            page.context.tracing.start(screenshots=True, snapshots=True)
+            tracing = True
             sign_in(page, stack["web"], identity)
             page.goto(stack["web"] + path)
             page.evaluate("document.body.style.zoom = '2'")
@@ -38,5 +44,17 @@ def test_filter_at_simulated_200_percent(stack, identity, path, label):  # type:
                 "[document.documentElement.scrollWidth, document.documentElement.clientWidth]"
             )
             assert width[0] <= width[1] + 1, f"Page requires horizontal scrolling: {width}"
+            passed = True
         finally:
-            browser.close()
+            try:
+                if tracing:
+                    if passed:
+                        page.context.tracing.stop()
+                    else:
+                        trace = Path(
+                            f"reports/browser-keyboard-zoom-{identity.split('.')[1].split('@')[0]}-failure.zip"
+                        )
+                        trace.parent.mkdir(parents=True, exist_ok=True)
+                        page.context.tracing.stop(path=trace)
+            finally:
+                browser.close()
