@@ -377,7 +377,9 @@ class CaseStatusConnector:
         except ConnectorError:
             return ProbeResult.UNKNOWN
         if body.get("state") == "APPLIED":
-            return ProbeResult.APPLIED
+            if body.get("case_ref") == self._case and body.get("status") == self._status:
+                return ProbeResult.APPLIED
+            return ProbeResult.UNKNOWN
         if body.get("state") == "NOT_FOUND":
             return ProbeResult.NOT_FOUND
         return ProbeResult.UNKNOWN

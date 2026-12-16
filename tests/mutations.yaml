@@ -714,3 +714,10 @@
   find: '        if body.get("case_ref") != self._case or body.get("status") != self._status:'
   replace: '        if False:'
   tests: [tests/recovery/test_fault_recovery.py::test_mismatched_write_acknowledgment_requires_reconciliation]
+
+- id: case-probe-binding
+  control: applied case-status probes must identify the requested case and status
+  file: src/finagent/integrations/sources.py
+  find: '            if body.get("case_ref") == self._case and body.get("status") == self._status:'
+  replace: '            if True:'
+  tests: [tests/recovery/test_fault_recovery.py::test_unbound_applied_probe_requires_reconciliation]

@@ -22,13 +22,27 @@ def test_known_probe_states_keep_their_meaning() -> None:
     client = Mock()
     effect = CaseStatusConnector(client, "case", "status", "reason")
     notification = HttpNotificationAdapter(client)
-    client.request_json.return_value = {"state": "APPLIED"}
+    client.request_json.return_value = {"state": "APPLIED", "case_ref": "case", "status": "status"}
     assert effect.probe("key") is ProbeResult.APPLIED
     client.request_json.return_value = {"state": "DELIVERED"}
     assert notification.status(uuid.uuid4(), "key") is DeliveryStatus.DELIVERED
     client.request_json.return_value = {"state": "NOT_FOUND"}
     assert effect.probe("key") is ProbeResult.NOT_FOUND
     assert notification.status(uuid.uuid4(), "key") is DeliveryStatus.NOT_FOUND
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"state": "APPLIED"},
+        {"state": "APPLIED", "case_ref": "wrong", "status": "status"},
+        {"state": "APPLIED", "case_ref": "case", "status": "wrong"},
+    ],
+)
+def test_applied_probe_must_match_case_and_status(body: dict[str, str]) -> None:
+    client = Mock()
+    client.request_json.return_value = body
+    assert CaseStatusConnector(client, "case", "status", "reason").probe("key") is ProbeResult.UNKNOWN
 
 
 @pytest.mark.parametrize("reference", [None, "", "  ", 17, {"unexpected": True}])
