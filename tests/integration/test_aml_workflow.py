@@ -181,7 +181,9 @@ def test_unverified_transaction_pages_block_investigation(env: Env, monkeypatch:
 
 
 @pytest.mark.req("FR-006", "FR-015", "FR-031")
-@pytest.mark.parametrize("changed_field", ["freshness", "completeness", "source_system", "classification"])
+@pytest.mark.parametrize(
+    "changed_field", ["freshness", "completeness", "source_system", "classification", "as_of"]
+)
 def test_evidence_quality_change_invalidates_pending_review(env: Env, changed_field: str) -> None:
     from finagent.database.seeds import sid
     from finagent.services.evidence_service.items import EvidenceInput, current_items, record_item
@@ -199,13 +201,14 @@ def test_evidence_quality_change_invalidates_pending_review(env: Env, changed_fi
             if item.source_type == "SANCTIONS_SUMMARY"
         )
         assert item.content is not None
+        assert item.as_of is not None
         data = EvidenceInput(
             source_type=item.source_type,
             source_ref=item.source_ref,
             content=item.content,
             source_system="synthetic-alternate" if changed_field == "source_system" else item.source_system,
             retrieved_at=datetime.now(UTC),
-            as_of=item.as_of,
+            as_of=item.as_of - timedelta(days=365) if changed_field == "as_of" else item.as_of,
             freshness="STALE" if changed_field == "freshness" else item.freshness,
             completeness="INCOMPLETE" if changed_field == "completeness" else item.completeness,
             classification="PUBLIC" if changed_field == "classification" else item.classification,

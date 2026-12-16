@@ -88,6 +88,7 @@ def snapshot_drift(
             i.completeness,
             i.source_system,
             i.classification,
+            i.as_of,
         )
         for i in snapshot_items(session, tenant_id, snapshot_id)
     }
@@ -98,10 +99,19 @@ def snapshot_drift(
             i.completeness,
             i.source_system,
             i.classification,
+            i.as_of,
         )
         for i in current_items(session, tenant_id, case_id)
     }
-    drift = [f"CHANGED:{k[0]}" for k, h in now.items() if k in reviewed and reviewed[k] != h]
+    drift = [
+        f"CHANGED:{k[0]}"
+        for k, h in now.items()
+        if k in reviewed
+        and (
+            reviewed[k][:-1] != h[:-1]
+            or (reviewed[k][-1] is not None and (h[-1] is None or h[-1] < reviewed[k][-1]))
+        )
+    ]
     drift += [f"NEW:{k[0]}" for k in now if k not in reviewed]
     drift += [f"REMOVED:{k[0]}" for k in reviewed if k not in now]
     return sorted(set(drift))

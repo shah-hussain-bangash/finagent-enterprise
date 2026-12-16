@@ -140,16 +140,24 @@ def record_item(
     )
     source_changed = current is not None and current.source_system != data.source_system
     classification_changed = current is not None and current.classification != data.classification
+    timestamp_regressed = (
+        current is not None
+        and current.as_of is not None
+        and (data.as_of is None or data.as_of < current.as_of)
+    )
     if (
         current is not None
         and not content_changed
         and not quality_changed
         and not source_changed
         and not classification_changed
+        and not timestamp_regressed
         and current.as_of == data.as_of
     ):
         return Recorded(current, created=False, material=False)
-    material = content_changed or quality_changed or source_changed or classification_changed
+    material = (
+        content_changed or quality_changed or source_changed or classification_changed or timestamp_regressed
+    )
     reason = data.change_reason or (
         None
         if current is None
@@ -158,7 +166,7 @@ def record_item(
         else "EVIDENCE_QUALITY_CHANGED"
         if quality_changed
         else "EVIDENCE_METADATA_CHANGED"
-        if source_changed or classification_changed
+        if source_changed or classification_changed or timestamp_regressed
         else "REFRESHED_SAME_CONTENT"
     )
     if current is not None:
