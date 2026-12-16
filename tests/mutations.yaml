@@ -679,3 +679,10 @@
   find: "            or op.case_id != spec.case_id\n            or op.target_system != effect.target_system\n"
   replace: ""
   tests: [tests/recovery/test_fault_recovery.py::test_operation_key_cannot_replay_for_different_case_or_target]
+
+- id: operation-probe-exception
+  control: failed probe requires reconciliation rather than leaving a sent operation
+  file: src/finagent/services/workflow_service/external_ops.py
+  find: '        return ProbeResult.UNKNOWN'
+  replace: '        raise'
+  tests: [tests/recovery/test_fault_recovery.py::test_probe_failure_requires_reconciliation]

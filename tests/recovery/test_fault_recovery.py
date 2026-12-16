@@ -112,6 +112,52 @@ def test_operation_key_cannot_replay_for_different_case_or_target(db_url, run) -
     assert other_target.calls == 0 and original.calls == 1
 
 
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize("phase", ["after_ambiguous_send", "after_interrupted_send"])
+def test_probe_failure_requires_reconciliation(db_url, run, phase: str) -> None:  # type: ignore[no-untyped-def]
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    class Effect:
+        target_system = "synthetic-probe"
+        calls = 0
+
+        def apply(self, operation_key: str) -> str:
+            self.calls += 1
+            raise TimeoutError("synthetic ambiguous send")
+
+        def probe(self, operation_key: str):  # type: ignore[no-untyped-def]
+            raise TimeoutError("synthetic unavailable probe")
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_PROBE",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    effect = Effect()
+    if phase == "after_interrupted_send":
+
+        def interrupt(_point: str) -> None:
+            raise RuntimeError("synthetic interruption")
+
+        with pytest.raises(RuntimeError):
+            execute_once(factory, spec, effect, fault=interrupt)
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, effect)
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+    assert effect.calls == (1 if phase == "after_ambiguous_send" else 0)
+
+
 # ------------------------------------------------------------------ leases
 @pytest.mark.release_blocker
 @pytest.mark.req("FR-034", "DIR-031", "NQ-021")

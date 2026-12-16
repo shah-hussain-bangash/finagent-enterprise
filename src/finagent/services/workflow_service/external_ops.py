@@ -67,6 +67,14 @@ class ExternalEffect(Protocol):
     def probe(self, operation_key: str) -> ProbeResult: ...
 
 
+def _probe_safely(effect: ExternalEffect, operation_key: str) -> ProbeResult:
+    try:
+        return effect.probe(operation_key)
+    except Exception:
+        # A failed status lookup cannot establish whether a prior send landed.
+        return ProbeResult.UNKNOWN
+
+
 @dataclass(frozen=True)
 class OperationSpec:
     tenant_id: uuid.UUID
@@ -161,7 +169,7 @@ def execute_once(
             raise OutcomeUncertainError(op.id)
         became_uncertain = False
         if op.status == "SENT":  # a previous attempt never recorded its outcome: ask first
-            probe = effect.probe(op.operation_key)
+            probe = _probe_safely(effect, op.operation_key)
             if probe is ProbeResult.APPLIED:
                 op.status, op.updated_at = "CONFIRMED", datetime.now(UTC)
                 _audit(s, op, "EXTERNAL_OPERATION_CONFIRMED", "SUCCESS", via="probe")
@@ -200,7 +208,7 @@ def execute_once(
             op.status, op.provider_reference, op.updated_at = "CONFIRMED", reference, now
             _audit(s, op, "EXTERNAL_OPERATION_CONFIRMED", "SUCCESS", via="apply")
         else:
-            probe = effect.probe(op.operation_key)
+            probe = _probe_safely(effect, op.operation_key)
             if probe is ProbeResult.APPLIED:
                 op.status, op.updated_at = "CONFIRMED", now
                 _audit(s, op, "EXTERNAL_OPERATION_CONFIRMED", "SUCCESS", via="probe_after_error")
