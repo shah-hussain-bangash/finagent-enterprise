@@ -686,3 +686,17 @@
   find: '        return ProbeResult.UNKNOWN'
   replace: '        raise'
   tests: [tests/recovery/test_fault_recovery.py::test_probe_failure_requires_reconciliation]
+
+- id: case-probe-unknown
+  control: unknown case status probe responses are not treated as absent
+  file: src/finagent/integrations/sources.py
+  find: "        return ProbeResult.UNKNOWN\n\n\nclass HttpNotificationAdapter:"
+  replace: "        return ProbeResult.NOT_FOUND\n\n\nclass HttpNotificationAdapter:"
+  tests: [tests/unit/test_connector_probe_unknown.py]
+
+- id: notification-probe-unknown
+  control: unknown notification status probe responses are not treated as absent
+  file: src/finagent/integrations/sources.py
+  find: "        if body.get(\"state\") == \"NOT_FOUND\":\n            return DeliveryStatus.NOT_FOUND\n        return DeliveryStatus.UNKNOWN"
+  replace: "        if body.get(\"state\") == \"NOT_FOUND\":\n            return DeliveryStatus.NOT_FOUND\n        return DeliveryStatus.NOT_FOUND"
+  tests: [tests/unit/test_connector_probe_unknown.py]

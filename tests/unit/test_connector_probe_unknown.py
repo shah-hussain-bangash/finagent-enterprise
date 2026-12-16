@@ -1,0 +1,31 @@
+"""Unexpected provider states must not be treated as proof of absence."""
+
+import uuid
+from unittest.mock import Mock
+
+import pytest
+
+from finagent.integrations.notifications.port import DeliveryStatus
+from finagent.integrations.sources import CaseStatusConnector, HttpNotificationAdapter
+from finagent.services.workflow_service.external_ops import ProbeResult
+
+
+@pytest.mark.parametrize("state", ["PENDING", "UNKNOWN", "", None, 17, {"unexpected": True}])
+def test_unrecognized_probe_states_are_unknown(state: object) -> None:
+    client = Mock()
+    client.request_json.return_value = {"state": state}
+    assert CaseStatusConnector(client, "case", "status", "reason").probe("key") is ProbeResult.UNKNOWN
+    assert HttpNotificationAdapter(client).status(uuid.uuid4(), "key") is DeliveryStatus.UNKNOWN
+
+
+def test_known_probe_states_keep_their_meaning() -> None:
+    client = Mock()
+    effect = CaseStatusConnector(client, "case", "status", "reason")
+    notification = HttpNotificationAdapter(client)
+    client.request_json.return_value = {"state": "APPLIED"}
+    assert effect.probe("key") is ProbeResult.APPLIED
+    client.request_json.return_value = {"state": "DELIVERED"}
+    assert notification.status(uuid.uuid4(), "key") is DeliveryStatus.DELIVERED
+    client.request_json.return_value = {"state": "NOT_FOUND"}
+    assert effect.probe("key") is ProbeResult.NOT_FOUND
+    assert notification.status(uuid.uuid4(), "key") is DeliveryStatus.NOT_FOUND

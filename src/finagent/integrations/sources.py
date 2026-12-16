@@ -366,7 +366,11 @@ class CaseStatusConnector:
             body = self._c.request_json("GET", "/v1/case-status-operations/{key}", {"key": operation_key})
         except ConnectorError:
             return ProbeResult.UNKNOWN
-        return ProbeResult.APPLIED if body.get("state") == "APPLIED" else ProbeResult.NOT_FOUND
+        if body.get("state") == "APPLIED":
+            return ProbeResult.APPLIED
+        if body.get("state") == "NOT_FOUND":
+            return ProbeResult.NOT_FOUND
+        return ProbeResult.UNKNOWN
 
 
 class HttpNotificationAdapter:
@@ -396,4 +400,8 @@ class HttpNotificationAdapter:
             body = self._c.request_json("GET", "/v1/notifications/{key}", {"key": idempotency_key[:128]})
         except ConnectorError:
             return DeliveryStatus.UNKNOWN
-        return DeliveryStatus.DELIVERED if body.get("state") == "DELIVERED" else DeliveryStatus.NOT_FOUND
+        if body.get("state") == "DELIVERED":
+            return DeliveryStatus.DELIVERED
+        if body.get("state") == "NOT_FOUND":
+            return DeliveryStatus.NOT_FOUND
+        return DeliveryStatus.UNKNOWN
