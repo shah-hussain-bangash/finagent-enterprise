@@ -285,6 +285,7 @@ def test_case_evidence_navigation_when_client_prefetch_fails(stack, client, toke
         browser = playwright.chromium.launch()
         try:
             page = browser.new_page()
+
             def block_client_navigation(route):  # type: ignore[no-untyped-def]
                 url = urlsplit(route.request.url)
                 if url.path == f"/cases/{case_id}/evidence" and "_rsc" in parse_qs(url.query):
@@ -292,6 +293,7 @@ def test_case_evidence_navigation_when_client_prefetch_fails(stack, client, toke
                     route.abort()
                 else:
                     route.continue_()
+
             page.route("**/*", block_client_navigation)
             page.goto(f"{stack['web']}{case_path}")
             expect(page).to_have_url(re.compile(r"/signin\?"))
