@@ -669,6 +669,6 @@
 - id: evidence-timestamp-regression
   control: older timestamps invalidate the reviewed evidence
   file: src/finagent/services/evidence_service/items.py
-  find: 'current.as_of is not None and ('
-  replace: 'False and ('
+  find: 'and (data.as_of is None or data.as_of < current.as_of)'
+  replace: 'and False'
   tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
