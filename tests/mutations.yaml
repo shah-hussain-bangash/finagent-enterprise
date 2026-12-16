@@ -735,3 +735,10 @@
   find: '        items = body.get("items")'
   replace: '        items = body.get("items", [])'
   tests: [tests/unit/test_source_binding.py::test_kyc_documents_require_a_list]
+
+- id: transaction-cursor-shape
+  control: malformed pagination cursors cannot mark a transaction window complete
+  file: src/finagent/integrations/sources.py
+  find: '            if next_cursor is not None and not isinstance(next_cursor, str):'
+  replace: '            if False:'
+  tests: [tests/unit/test_transaction_cursor_validation.py::test_non_string_cursor_cannot_prove_the_end]
