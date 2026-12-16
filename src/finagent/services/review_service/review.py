@@ -77,6 +77,10 @@ class DecisionRequest(BaseModel):
     snapshot_id: uuid.UUID
 
 
+def _timestamp_regressed(previous: datetime | None, current: datetime | None) -> bool:
+    return previous is not None and (current is None or current < previous)
+
+
 def snapshot_drift(
     session: Session, tenant_id: uuid.UUID, case_id: uuid.UUID, snapshot_id: uuid.UUID
 ) -> list[str]:
@@ -106,11 +110,7 @@ def snapshot_drift(
     drift = [
         f"CHANGED:{k[0]}"
         for k, h in now.items()
-        if k in reviewed
-        and (
-            reviewed[k][:-1] != h[:-1]
-            or (reviewed[k][-1] is not None and (h[-1] is None or h[-1] < reviewed[k][-1]))
-        )
+        if k in reviewed and (reviewed[k][:-1] != h[:-1] or _timestamp_regressed(reviewed[k][-1], h[-1]))
     ]
     drift += [f"NEW:{k[0]}" for k in now if k not in reviewed]
     drift += [f"REMOVED:{k[0]}" for k in reviewed if k not in now]
