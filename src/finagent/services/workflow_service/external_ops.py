@@ -59,6 +59,10 @@ class OutcomeUncertainError(Exception):
         self.operation_id = operation_id
 
 
+class InconsistentAcknowledgmentError(Exception):
+    """The provider acknowledged a different operation; manual reconciliation is required."""
+
+
 class ExternalEffect(Protocol):
     target_system: str
 
@@ -187,9 +191,12 @@ def execute_once(
         fault("before_external_apply")
     error: str | None = None
     rejected: EffectRejectedError | None = None
+    inconsistent_acknowledgment = False
     reference: str | None = None
     try:
         reference = effect.apply(spec.operation_key)
+    except InconsistentAcknowledgmentError:
+        inconsistent_acknowledgment = True
     except EffectRejectedError as exc:
         rejected = exc
     except Exception as exc:  # timeout / transport error AFTER sending: outcome is ambiguous
@@ -201,7 +208,9 @@ def execute_once(
         fence(s)
         op = s.scalars(select(ExternalOperation).where(ExternalOperation.id == op.id).with_for_update()).one()
         now = datetime.now(UTC)
-        if rejected is not None:
+        if inconsistent_acknowledgment:
+            _mark_uncertain(s, op, "INCONSISTENT_ACKNOWLEDGMENT")
+        elif rejected is not None:
             op.status, op.last_error_code, op.updated_at = "FAILED", rejected.code[:64], now
             _audit(s, op, "EXTERNAL_OPERATION_REJECTED", "FAILED", error_code=rejected.code)
         elif error is None:

@@ -24,7 +24,11 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from finagent.integrations.http_client import ConnectorHttpClient
 from finagent.integrations.notifications.port import DeliveryStatus, Notification, NotificationError
 from finagent.integrations.resilience import ConnectorError, ErrorKind
-from finagent.services.workflow_service.external_ops import EffectRejectedError, ProbeResult
+from finagent.services.workflow_service.external_ops import (
+    EffectRejectedError,
+    InconsistentAcknowledgmentError,
+    ProbeResult,
+)
 
 
 class Freshness(StrEnum):
@@ -363,6 +367,8 @@ class CaseStatusConnector:
         if not isinstance(reference, str) or not reference.strip():
             # A malformed acknowledgment does not prove the write failed or succeeded.
             raise ValueError("Case status acknowledgment lacks an operation reference")
+        if body.get("case_ref") != self._case or body.get("status") != self._status:
+            raise InconsistentAcknowledgmentError("Case status acknowledgment does not match the request")
         return reference
 
     def probe(self, operation_key: str) -> ProbeResult:

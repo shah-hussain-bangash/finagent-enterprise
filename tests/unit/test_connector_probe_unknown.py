@@ -41,5 +41,9 @@ def test_malformed_write_acknowledgment_is_not_success(reference: object) -> Non
 
 def test_valid_write_acknowledgment_preserves_reference() -> None:
     client = Mock()
-    client.request_json.return_value = {"operation_ref": "synthetic-reference"}
+    client.request_json.return_value = {
+        "operation_ref": "synthetic-reference",
+        "case_ref": "case",
+        "status": "status",
+    }
     assert CaseStatusConnector(client, "case", "status", "reason").apply("key") == "synthetic-reference"

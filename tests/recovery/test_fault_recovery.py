@@ -189,6 +189,41 @@ def test_missing_write_acknowledgment_requires_reconciliation(db_url, run) -> No
     assert client.request_json.call_count == 2
 
 
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize("field", ["case_ref", "status"])
+def test_mismatched_write_acknowledgment_requires_reconciliation(db_url, run, field: str) -> None:  # type: ignore[no-untyped-def]
+    from unittest.mock import Mock
+
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_ACK_MISMATCH",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    client = Mock()
+    acknowledgment = {"operation_ref": "synthetic", "case_ref": "case", "status": "status"}
+    acknowledgment[field] = "different"
+    client.request_json.side_effect = [acknowledgment, {"state": "APPLIED"}]
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, CaseStatusConnector(client, "case", "status", "reason"))
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+        assert operation.last_error_code == "INCONSISTENT_ACKNOWLEDGMENT"
+    assert client.request_json.call_count == 1
+
+
 # ------------------------------------------------------------------ leases
 @pytest.mark.release_blocker
 @pytest.mark.req("FR-034", "DIR-031", "NQ-021")
