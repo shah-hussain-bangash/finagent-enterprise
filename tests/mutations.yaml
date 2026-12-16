@@ -314,8 +314,8 @@
 - id: completeness-cursor
   control: a truncated page sequence is never COMPLETE
   file: src/finagent/integrations/sources.py
-  find: "        if not cursor_done:"
-  replace: "        if False:"
+  find: "        elif not cursor_done:"
+  replace: "        elif False:"
   tests: [tests/contract/test_connectors.py::test_truncated_page_sequence_is_never_labelled_complete]
 
 - id: transaction-dedup
