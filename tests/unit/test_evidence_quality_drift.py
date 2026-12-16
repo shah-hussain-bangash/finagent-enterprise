@@ -9,7 +9,7 @@ import pytest
 from finagent.services.review_service.review import snapshot_drift
 
 
-@pytest.mark.parametrize("field", ["freshness", "completeness", "source_system"])
+@pytest.mark.parametrize("field", ["freshness", "completeness", "source_system", "classification"])
 def test_snapshot_drift_detects_quality_change_with_identical_content(
     field: str,
 ) -> None:
@@ -18,6 +18,7 @@ def test_snapshot_drift_detects_quality_change_with_identical_content(
         source_ref="synthetic",
         content_hash="same",
         source_system="original-source",
+        classification="RESTRICTED",
         freshness="FRESH",
         completeness="COMPLETE",
     )
@@ -41,6 +42,7 @@ def test_snapshot_drift_detects_quality_change_with_identical_content(
                 "freshness": "STALE",
                 "completeness": "INCOMPLETE",
                 "source_system": "new-source",
+                "classification": "CONFIDENTIAL",
             }[field],
         )
         assert snapshot_drift(None, *ids) == ["CHANGED:TRANSACTIONS"]  # type: ignore[arg-type]

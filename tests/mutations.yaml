@@ -448,7 +448,7 @@
 - id: material-change-detection
   control: content changes are reported as material (FR-006)
   file: src/finagent/services/evidence_service/items.py
-  find: "    material = content_changed or quality_changed or source_changed"
+  find: "    material = content_changed or quality_changed or source_changed or classification_changed"
   replace: "    material = False"
   tests: [tests/integration/test_documents_evidence.py::test_refetch_versions_only_on_change_and_flags_material_changes, tests/integration/test_documents_evidence.py::test_field_correction_keeps_original_and_versions_evidence]
 
@@ -657,4 +657,11 @@
   file: src/finagent/services/evidence_service/items.py
   find: '    source_changed = current is not None and current.source_system != data.source_system'
   replace: '    source_changed = False'
+  tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
+
+- id: evidence-classification-versioning
+  control: classification changes cannot retain stale evidence metadata
+  file: src/finagent/services/evidence_service/items.py
+  find: '    classification_changed = current is not None and current.classification != data.classification'
+  replace: '    classification_changed = False'
   tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]

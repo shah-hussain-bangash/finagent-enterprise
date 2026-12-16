@@ -82,11 +82,23 @@ def snapshot_drift(
 ) -> list[str]:
     """Detect changed, new, or no-longer-current evidence sources (FR-006)."""
     reviewed = {
-        (i.source_type, i.source_ref): (i.content_hash, i.freshness, i.completeness, i.source_system)
+        (i.source_type, i.source_ref): (
+            i.content_hash,
+            i.freshness,
+            i.completeness,
+            i.source_system,
+            i.classification,
+        )
         for i in snapshot_items(session, tenant_id, snapshot_id)
     }
     now = {
-        (i.source_type, i.source_ref): (i.content_hash, i.freshness, i.completeness, i.source_system)
+        (i.source_type, i.source_ref): (
+            i.content_hash,
+            i.freshness,
+            i.completeness,
+            i.source_system,
+            i.classification,
+        )
         for i in current_items(session, tenant_id, case_id)
     }
     drift = [f"CHANGED:{k[0]}" for k, h in now.items() if k in reviewed and reviewed[k] != h]

@@ -139,15 +139,17 @@ def record_item(
         current.freshness != data.freshness or current.completeness != data.completeness
     )
     source_changed = current is not None and current.source_system != data.source_system
+    classification_changed = current is not None and current.classification != data.classification
     if (
         current is not None
         and not content_changed
         and not quality_changed
         and not source_changed
+        and not classification_changed
         and current.as_of == data.as_of
     ):
         return Recorded(current, created=False, material=False)
-    material = content_changed or quality_changed or source_changed
+    material = content_changed or quality_changed or source_changed or classification_changed
     reason = data.change_reason or (
         None
         if current is None
@@ -155,8 +157,8 @@ def record_item(
         if content_changed
         else "EVIDENCE_QUALITY_CHANGED"
         if quality_changed
-        else "SOURCE_SYSTEM_CHANGED"
-        if source_changed
+        else "EVIDENCE_METADATA_CHANGED"
+        if source_changed or classification_changed
         else "REFRESHED_SAME_CONTENT"
     )
     if current is not None:
@@ -242,7 +244,7 @@ def record_item(
                 if content_changed
                 else "EVIDENCE_QUALITY_CHANGED"
                 if quality_changed
-                else "EVIDENCE_SOURCE_CHANGED"
+                else "EVIDENCE_METADATA_CHANGED"
             ),
             actor_principal_id=actor_principal_id,
             actor_kind=actor_kind,
