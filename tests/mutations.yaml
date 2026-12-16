@@ -721,3 +721,17 @@
   find: '            if body.get("case_ref") == self._case and body.get("status") == self._status:'
   replace: '            if True:'
   tests: [tests/recovery/test_fault_recovery.py::test_unbound_applied_probe_requires_reconciliation]
+
+- id: source-document-customer-binding
+  control: document content access requires the listed document to belong to the requested customer
+  file: src/finagent/integrations/sources.py
+  find: '        if any(doc.customer_ref != customer_ref for doc in docs):'
+  replace: '        if False:'
+  tests: [tests/unit/test_source_binding.py::test_cross_customer_document_never_reaches_content_connector]
+
+- id: source-list-response-shape
+  control: missing list data cannot be treated as an empty complete response
+  file: src/finagent/integrations/sources.py
+  find: '        items = body.get("items")'
+  replace: '        items = body.get("items", [])'
+  tests: [tests/unit/test_source_binding.py::test_kyc_documents_require_a_list]

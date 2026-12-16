@@ -184,6 +184,12 @@ class _Base:
             content_hash=_hash(content),
         )
 
+    def _items(self, body: dict[str, Any]) -> list[Any]:
+        items = body.get("items")
+        if not isinstance(items, list):
+            raise ConnectorError(ErrorKind.INVALID_RESPONSE, self._c.source)
+        return items
+
     def _parse(self, model: type[Any], data: Any) -> Any:
         try:
             return model.model_validate(data)
@@ -195,13 +201,17 @@ class CustomerKycConnector(_Base):
     def profile(self, customer_ref: str) -> tuple[CustomerProfile, SourceMeta]:
         body = self._c.request_json("GET", "/v1/customers/{customer_ref}", {"customer_ref": customer_ref})
         profile = self._parse(CustomerProfile, body.get("customer"))
+        if profile.customer_ref != customer_ref:
+            raise ConnectorError(ErrorKind.INVALID_RESPONSE, self._c.source)
         return profile, self._meta(body, "customers.get", profile.model_dump(mode="json"))
 
     def documents(self, customer_ref: str) -> tuple[list[DocumentMeta], SourceMeta]:
         body = self._c.request_json(
             "GET", "/v1/customers/{customer_ref}/documents", {"customer_ref": customer_ref}
         )
-        docs = [self._parse(DocumentMeta, d) for d in body.get("items", [])]
+        docs = [self._parse(DocumentMeta, d) for d in self._items(body)]
+        if any(doc.customer_ref != customer_ref for doc in docs):
+            raise ConnectorError(ErrorKind.INVALID_RESPONSE, self._c.source)
         return docs, self._meta(body, "customers.documents", [d.model_dump(mode="json") for d in docs])
 
 
@@ -332,13 +342,15 @@ class SanctionsConnector(_Base):
             "GET", "/v1/sanctions/summary/{customer_ref}", {"customer_ref": customer_ref}
         )
         s = self._parse(SanctionsSummary, body.get("summary"))
+        if s.customer_ref != customer_ref:
+            raise ConnectorError(ErrorKind.INVALID_RESPONSE, self._c.source)
         return s, self._meta(body, "sanctions.summary", s.model_dump(mode="json"))
 
 
 class PolicyConnector(_Base):
     def policies(self) -> tuple[list[PolicyDocument], SourceMeta]:
         body = self._c.request_json("GET", "/v1/policies")
-        docs = [self._parse(PolicyDocument, d) for d in body.get("items", [])]
+        docs = [self._parse(PolicyDocument, d) for d in self._items(body)]
         return docs, self._meta(body, "policies.list", [d.model_dump(mode="json") for d in docs])
 
 
