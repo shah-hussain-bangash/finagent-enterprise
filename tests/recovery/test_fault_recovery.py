@@ -74,6 +74,44 @@ def tenant_of(db_url: str, run_id: str) -> uuid.UUID:
         return r.tenant_id
 
 
+@pytest.mark.req("FR-033", "NQ-020")
+def test_operation_key_cannot_replay_for_different_case_or_target(db_url, run) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    from finagent.core.errors import AppError, ErrorCode
+    from finagent.services.workflow_service.external_ops import OperationSpec, ProbeResult, execute_once
+
+    class Effect:
+        def __init__(self, target_system: str) -> None:
+            self.target_system = target_system
+            self.calls = 0
+
+        def apply(self, operation_key: str) -> str:
+            self.calls += 1
+            return "synthetic"
+
+        def probe(self, operation_key: str) -> ProbeResult:
+            return ProbeResult.NOT_FOUND
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    original, other_target = Effect("synthetic-a"), Effect("synthetic-b")
+    execute_once(factory, spec, original)
+    execute_once(factory, spec, original)
+    assert original.calls == 1
+    for other_spec, effect in [(spec, other_target), (replace(spec, case_id=uuid.uuid4()), original)]:
+        with pytest.raises(AppError) as exc:
+            execute_once(factory, other_spec, effect)
+        assert exc.value.code == ErrorCode.IDEMPOTENCY_CONFLICT
+    assert other_target.calls == 0 and original.calls == 1
+
+
 # ------------------------------------------------------------------ leases
 @pytest.mark.release_blocker
 @pytest.mark.req("FR-034", "DIR-031", "NQ-021")

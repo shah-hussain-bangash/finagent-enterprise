@@ -672,3 +672,10 @@
   find: 'and (data.as_of is None or data.as_of < current.as_of)'
   replace: 'and False'
   tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
+
+- id: operation-key-case-target
+  control: operation replay is bound to the original case and target
+  file: src/finagent/services/workflow_service/external_ops.py
+  find: "            or op.case_id != spec.case_id\n            or op.target_system != effect.target_system\n"
+  replace: ""
+  tests: [tests/recovery/test_fault_recovery.py::test_operation_key_cannot_replay_for_different_case_or_target]

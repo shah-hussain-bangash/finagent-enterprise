@@ -149,7 +149,11 @@ def execute_once(
             )
             .with_for_update()
         ).one()
-        if op.request_hash != spec.request_hash:
+        if (
+            op.request_hash != spec.request_hash
+            or op.case_id != spec.case_id
+            or op.target_system != effect.target_system
+        ):
             raise AppError(ErrorCode.IDEMPOTENCY_CONFLICT, "Operation key reused with a different request.")
         if op.status in ("CONFIRMED", "RECONCILED_APPLIED"):
             return op  # already applied: never a second effect
