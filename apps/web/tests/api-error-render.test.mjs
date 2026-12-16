@@ -31,6 +31,23 @@ test("case navigation preserves the selected case when opening transactions", ()
   assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
 });
 
+test("case sections use browser navigation and preserve a safe inbox return", () => {
+  const { Tabs: CaseTabs } = compile("../components/ui.tsx", {
+    "next/link": { __esModule: true, default: ({ href, children }) => {
+      if (href.startsWith("/cases/")) throw new Error("Case sections must navigate directly");
+      return React.createElement("a", { href }, children);
+    } },
+  });
+  const caseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const html = renderToStaticMarkup(React.createElement(CaseTabs, {
+    caseId, active: "/evidence", queue: "/alerts/inbox?status=ASSIGNED",
+  }));
+  for (const path of ["", "/evidence", "/documents", "/agents", "/report", "/audit"]) {
+    assert.ok(html.includes(`href="/cases/${caseId}${path}?queue=%2Falerts%2Finbox%3Fstatus%3DASSIGNED"`));
+  }
+  assert.match(html, /aria-current="page"/);
+});
+
 test("an interrupted write is not described as definitely unsaved", () => {
   const message = "The connection was interrupted. The outcome may be unknown; check the record before trying again.";
   const html = renderToStaticMarkup(React.createElement(Flash, { error: message }));

@@ -271,7 +271,7 @@ def test_case_page_is_restored_after_synthetic_sign_in(stack, client, token):  #
             browser.close()
 
 
-def test_case_evidence_navigation_when_client_prefetch_fails(stack, client, token):  # type: ignore[no-untyped-def]
+def test_case_evidence_navigation_uses_document_request(stack, client, token):  # type: ignore[no-untyped-def]
     from urllib.parse import parse_qs, urlsplit
 
     from playwright.sync_api import expect, sync_playwright
@@ -281,6 +281,7 @@ def test_case_evidence_navigation_when_client_prefetch_fails(stack, client, toke
     inbox = "/alerts/inbox?status=ASSIGNED"
     case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
     blocked = []
+    documents = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
@@ -292,6 +293,8 @@ def test_case_evidence_navigation_when_client_prefetch_fails(stack, client, toke
                     blocked.append(url.path)
                     route.abort()
                 else:
+                    if url.path == f"/cases/{case_id}/evidence" and route.request.resource_type == "document":
+                        documents.append(url.path)
                     route.continue_()
 
             page.route("**/*", block_client_navigation)
@@ -304,7 +307,8 @@ def test_case_evidence_navigation_when_client_prefetch_fails(stack, client, toke
             sections.get_by_role("link", name="Evidence", exact=True).click()
             expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/evidence?{urlencode({'queue': inbox})}")
             expect(page.get_by_role("heading", name="Evidence", exact=True)).to_be_visible()
-            assert blocked, "The test did not intercept an Evidence client request"
+            assert documents, "Evidence did not open with a browser document request"
+            assert not blocked, "Evidence unexpectedly used client navigation"
         finally:
             browser.close()
 
