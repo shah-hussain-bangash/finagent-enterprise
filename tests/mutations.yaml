@@ -700,3 +700,10 @@
   find: "        if body.get(\"state\") == \"NOT_FOUND\":\n            return DeliveryStatus.NOT_FOUND\n        return DeliveryStatus.UNKNOWN"
   replace: "        if body.get(\"state\") == \"NOT_FOUND\":\n            return DeliveryStatus.NOT_FOUND\n        return DeliveryStatus.NOT_FOUND"
   tests: [tests/unit/test_connector_probe_unknown.py]
+
+- id: case-write-acknowledgment
+  control: malformed case write acknowledgments cannot confirm an operation
+  file: src/finagent/integrations/sources.py
+  find: '        if not isinstance(reference, str) or not reference.strip():'
+  replace: '        if False:'
+  tests: [tests/recovery/test_fault_recovery.py::test_missing_write_acknowledgment_requires_reconciliation]

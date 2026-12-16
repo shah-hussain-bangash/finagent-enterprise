@@ -158,6 +158,37 @@ def test_probe_failure_requires_reconciliation(db_url, run, phase: str) -> None:
     assert effect.calls == (1 if phase == "after_ambiguous_send" else 0)
 
 
+@pytest.mark.req("FR-033", "NQ-020")
+def test_missing_write_acknowledgment_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
+    from unittest.mock import Mock
+
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_ACK",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    client = Mock()
+    client.request_json.side_effect = [{}, {"state": "PENDING"}]
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, CaseStatusConnector(client, "case", "status", "reason"))
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+    assert client.request_json.call_count == 2
+
+
 # ------------------------------------------------------------------ leases
 @pytest.mark.release_blocker
 @pytest.mark.req("FR-034", "DIR-031", "NQ-021")

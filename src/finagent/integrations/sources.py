@@ -359,7 +359,11 @@ class CaseStatusConnector:
             if not exc.transient:
                 raise EffectRejectedError(exc.kind.value) from exc
             raise
-        return str(body.get("operation_ref"))
+        reference = body.get("operation_ref")
+        if not isinstance(reference, str) or not reference.strip():
+            # A malformed acknowledgment does not prove the write failed or succeeded.
+            raise ValueError("Case status acknowledgment lacks an operation reference")
+        return reference
 
     def probe(self, operation_key: str) -> ProbeResult:
         try:

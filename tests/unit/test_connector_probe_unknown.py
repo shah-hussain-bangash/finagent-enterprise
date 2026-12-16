@@ -29,3 +29,17 @@ def test_known_probe_states_keep_their_meaning() -> None:
     client.request_json.return_value = {"state": "NOT_FOUND"}
     assert effect.probe("key") is ProbeResult.NOT_FOUND
     assert notification.status(uuid.uuid4(), "key") is DeliveryStatus.NOT_FOUND
+
+
+@pytest.mark.parametrize("reference", [None, "", "  ", 17, {"unexpected": True}])
+def test_malformed_write_acknowledgment_is_not_success(reference: object) -> None:
+    client = Mock()
+    client.request_json.return_value = {"operation_ref": reference}
+    with pytest.raises(ValueError):
+        CaseStatusConnector(client, "case", "status", "reason").apply("key")
+
+
+def test_valid_write_acknowledgment_preserves_reference() -> None:
+    client = Mock()
+    client.request_json.return_value = {"operation_ref": "synthetic-reference"}
+    assert CaseStatusConnector(client, "case", "status", "reason").apply("key") == "synthetic-reference"
