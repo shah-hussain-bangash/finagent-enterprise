@@ -205,6 +205,8 @@ class ConnectorHttpClient:
                         data += chunk
                         if len(data) > max_bytes:  # bounded download (SPR-017)
                             raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                    if not data:
+                        raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                     return bytes(data), r.headers.get("content-type", "application/octet-stream")
             except httpx.TimeoutException as exc:
                 raise ConnectorError(ErrorKind.TIMEOUT, self.source) from exc
