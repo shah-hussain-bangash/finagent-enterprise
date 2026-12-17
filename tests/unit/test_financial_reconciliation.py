@@ -41,7 +41,7 @@ def test_three_decimal_currency_totals_are_not_rounded_to_cents() -> None:
     )
     assert result.values["posted_credit_total_KWD"].value == "1.003"
     assert result.values["posted_credit_total_KWD"].rule_id == "posted-credit-total"
-    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.4-SYNTHETIC"
+    assert result.as_dict()["rule_version"] == RULE_VERSION == "aml-calcs-0.5-SYNTHETIC"
     draft = _aml({"facts": {"calculations": result.as_dict()}, "evidence": {}})
     finding = next(item for item in draft["findings"] if item["claim_id"] == "aml-posted_credit_total_KWD")
     assert finding["value"] == "1.003"

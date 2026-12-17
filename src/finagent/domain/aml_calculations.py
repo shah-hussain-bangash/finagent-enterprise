@@ -11,13 +11,12 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_HALF_EVEN, Decimal, Inexact, getcontext, localcontext
+from decimal import Decimal, Inexact, getcontext, localcontext
 from typing import Any
 
 from finagent.domain.money import Direction, Money, Txn, TxStatus, exact_add, posted_credit_totals
 
-RULE_VERSION = "aml-calcs-0.4-SYNTHETIC"
-CENT = Decimal("0.01")
+RULE_VERSION = "aml-calcs-0.5-SYNTHETIC"
 
 
 def fmt(amount: Decimal) -> str:
@@ -36,6 +35,20 @@ def fmt(amount: Decimal) -> str:
     if not fraction[2:].strip("0"):
         return f"{whole}.{fraction[:2].ljust(2, '0')}"
     return text
+
+
+def _ratio_half_even(numerator: Decimal, denominator: Decimal) -> str:
+    """Round the exact quotient once, to two places, without intermediate rounding."""
+    num, num_den = numerator.as_integer_ratio()
+    den, den_den = denominator.as_integer_ratio()
+    quotient, remainder = divmod(abs(num) * den_den * 100, num_den * den)
+    divisor = num_den * den
+    if 2 * remainder > divisor or (2 * remainder == divisor and quotient % 2):
+        quotient += 1
+    if len(str(quotient)) > getcontext().prec:
+        raise ValueError("turnover ratio exceeds the supported decimal precision")
+    sign = "-" if numerator.is_signed() else ""
+    return f"{sign}{quotient // 100}.{quotient % 100:02d}"
 
 
 @dataclass(frozen=True)
@@ -204,11 +217,11 @@ def compute(
                 "the credit-to-expected ratio was not calculated."
             )
         if observed is not None and expected > 0:
-            ratio = (observed.amount / expected).quantize(CENT, rounding=ROUND_HALF_EVEN)
+            ratio = _ratio_half_even(observed.amount, expected)
             out.add(
                 f"credit_to_expected_ratio_{ccy}",
                 f"Posted credits / expected turnover ({ccy})",
-                str(ratio),
+                ratio,
                 None,
                 "turnover-ratio",
             )
