@@ -37,8 +37,10 @@ _TEMPLATE_FIELD = re.compile(r"\{([a-z_]+)\}")
 
 def _classify(response: httpx.Response, source: str) -> ConnectorError | None:
     code = response.status_code
-    if code < 400:
+    if 200 <= code < 300:
         return None
+    if code < 400:
+        return ConnectorError(ErrorKind.INVALID_RESPONSE, source)
     if code == 401:
         return ConnectorError(ErrorKind.UNAUTHORIZED, source)
     if code == 403:

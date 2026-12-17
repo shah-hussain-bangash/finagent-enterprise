@@ -159,7 +159,10 @@ def test_probe_failure_requires_reconciliation(db_url, run, phase: str) -> None:
 
 
 @pytest.mark.req("FR-033", "NQ-020")
-def test_unreadable_successful_write_response_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("response_type", ["malformed", "redirect"])
+def test_unreadable_successful_write_response_requires_reconciliation(
+    db_url, run, response_type: str
+) -> None:  # type: ignore[no-untyped-def]
     import httpx
 
     from finagent.integrations.http_client import ConnectorHttpClient
@@ -175,6 +178,8 @@ def test_unreadable_successful_write_response_requires_reconciliation(db_url, ru
     def respond(request: httpx.Request) -> httpx.Response:
         calls.append(request.method)
         if request.method == "PUT":
+            if response_type == "redirect":
+                return httpx.Response(302, headers={"location": "http://other.test/status"})
             return httpx.Response(200, content=b"invalid-json")
         return httpx.Response(
             200, json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "UNKNOWN"}
