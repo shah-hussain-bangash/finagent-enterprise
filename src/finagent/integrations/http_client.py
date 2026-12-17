@@ -196,7 +196,7 @@ class ConnectorHttpClient:
                     error = _classify(r, self.source)
                     if error is not None:
                         raise error
-                    if r.status_code != 200:
+                    if r.status_code != 200 or "content-range" in r.headers:
                         # The connector did not request a range; a partial or
                         # bodyless response cannot establish full content.
                         raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
