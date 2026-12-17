@@ -410,7 +410,12 @@ class CaseStatusConnector:
                 retry=False,  # never blind-retry a write; the ledger probes instead (DIR-029)
             )
         except ConnectorError as exc:
-            if not exc.transient:
+            # The provider may have applied the write before returning a response
+            # that cannot be decoded or validated. Let the ledger probe it.
+            if not exc.transient and exc.kind not in {
+                ErrorKind.INVALID_RESPONSE,
+                ErrorKind.SCHEMA_UNSUPPORTED,
+            }:
                 raise EffectRejectedError(exc.kind.value) from exc
             raise
         reference = body.get("operation_ref")

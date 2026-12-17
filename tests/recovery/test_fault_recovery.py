@@ -159,6 +159,51 @@ def test_probe_failure_requires_reconciliation(db_url, run, phase: str) -> None:
 
 
 @pytest.mark.req("FR-033", "NQ-020")
+def test_unreadable_successful_write_response_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    from finagent.integrations.http_client import ConnectorHttpClient
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method == "PUT":
+            return httpx.Response(200, content=b"invalid-json")
+        return httpx.Response(
+            200, json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "UNKNOWN"}
+        )
+
+    http = httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond))
+    client = ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
+    effect = CaseStatusConnector(client, "case", "status", "reason")
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_INVALID_RESPONSE",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    for _ in range(2):
+        with pytest.raises(OutcomeUncertainError):
+            execute_once(factory, spec, effect)
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN" and operation.attempts == 1
+    assert calls == ["PUT", "GET"]
+    http.close()
+
+
+@pytest.mark.req("FR-033", "NQ-020")
 def test_missing_write_acknowledgment_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
     from unittest.mock import Mock
 
