@@ -749,3 +749,10 @@
   find: "            if \"next_cursor\" not in body:\n                missing_cursor = True\n                break\n            next_cursor = body[\"next_cursor\"]"
   replace: '            next_cursor = body.get("next_cursor")'
   tests: [tests/unit/test_transaction_cursor_validation.py::test_missing_cursor_does_not_prove_end_of_window]
+
+- id: retention-intent-case-lock
+  control: concurrent legal holds are observed before preparing a document retention intent
+  file: src/finagent/services/governance_service/document_retention_intent.py
+  find: '        select(Case).where(Case.tenant_id == ctx.tenant_id, Case.id == case_id).with_for_update()'
+  replace: '        select(Case).where(Case.tenant_id == ctx.tenant_id, Case.id == case_id)'
+  tests: [tests/integration/test_documents_evidence.py::test_retention_intent_rechecks_hold_after_concurrent_commit]

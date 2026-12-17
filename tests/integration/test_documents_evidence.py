@@ -761,6 +761,100 @@ def test_document_retention_intent_is_durable_and_never_deletes(client, token, d
         prepare_intent(session, other, version_id)
 
 
+def test_retention_intent_rechecks_hold_after_concurrent_commit(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+
+    from finagent.core.errors import AppError
+    from finagent.database.models import ExternalOperation
+    from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
+    from finagent.services.governance_service.document_retention_intent import OPERATION_TYPE, prepare_intent
+    from finagent.services.governance_service.retention import HoldRequest, place_hold
+
+    case_id, analyst = case
+    uploaded = upload(client, token, analyst, case_id, fx.passport_pdf())
+    assert uploaded.status_code == 201, uploaded.text
+    version_id = uuid.UUID(uploaded.json()["versions"][0]["version_id"])
+    tenant = sid("tenant:a")
+    factory = session_factory(db_url)
+    ctx = PrincipalContext(
+        principal_id=principal("a", "tenantadmin1"),
+        tenant_id=tenant,
+        kind=PrincipalKind.USER,
+        roles=frozenset({Role.TENANT_ADMIN}),
+        mfa_satisfied=True,
+    )
+    assert (
+        client.get("/api/v1/admin/retention-rules", headers=token(subject("a", "tenantadmin1"))).status_code
+        == 200
+    )
+    with transaction(factory) as session:
+        session.execute(
+            text("UPDATE cases SET status='COMPLETED', status_changed_at=:when WHERE id=:id"),
+            {"when": datetime.now(UTC) - timedelta(days=60), "id": uuid.UUID(case_id)},
+        )
+        session.execute(
+            text(
+                "UPDATE retention_rules SET status='APPROVED', retention_days=30 "
+                "WHERE tenant_id=:tenant AND record_class='document_content'"
+            ),
+            {"tenant": tenant},
+        )
+
+    started = Event()
+    app_name = f"intent-hold-{uuid.uuid4().hex}"
+
+    def prepare() -> None:
+        with transaction(factory) as session:
+            session.execute(text("SELECT set_config('application_name', :name, true)"), {"name": app_name})
+            started.set()
+            prepare_intent(session, ctx, version_id)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with transaction(factory) as session:
+            place_hold(
+                session, ctx, HoldRequest(case_id=uuid.UUID(case_id), reason="Synthetic concurrent hold")
+            )
+            holder_pid = session.scalar(text("SELECT pg_backend_pid()"))
+            pending = executor.submit(prepare)
+            assert started.wait(10)
+            deadline = monotonic() + 10
+            while monotonic() < deadline:
+                with factory() as observer:
+                    waiting = observer.scalar(
+                        text(
+                            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                            "WHERE application_name = :name AND wait_event_type = 'Lock' "
+                            "AND :holder = ANY(pg_blocking_pids(pid)))"
+                        ),
+                        {"name": app_name, "holder": holder_pid},
+                    )
+                if waiting:
+                    break
+                sleep(0.05)
+            else:
+                pytest.fail("Intent preparation did not wait for the concurrent hold")
+        with pytest.raises(AppError):
+            pending.result(timeout=10)
+
+    with transaction(factory) as session:
+        assert (
+            session.scalar(
+                select(ExternalOperation).where(
+                    ExternalOperation.tenant_id == tenant,
+                    ExternalOperation.operation_type == OPERATION_TYPE,
+                    ExternalOperation.operation_key == f"document-version:{version_id}",
+                )
+            )
+            is None
+        )
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None and version.storage_key is not None
+        preserved_key = version.storage_key
+    assert client.app.state.document_ports.store.get(preserved_key) == fx.passport_pdf()
+
+
 def test_case_note_retention_preview_requires_rule_and_respects_hold(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
     case_id, analyst = case
     admin = subject("a", "tenantadmin1")
