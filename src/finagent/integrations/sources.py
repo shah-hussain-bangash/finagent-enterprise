@@ -237,6 +237,7 @@ class TransactionConnector(_Base):
         missing_items = False
         invalid_items = False
         invalid_cursor = False
+        missing_cursor = False
         last_body: dict[str, Any] = {}
         while pages < self._max_pages:
             query: dict[str, Any] = {
@@ -279,7 +280,10 @@ class TransactionConnector(_Base):
                     conflicting_duplicate = True
                 else:
                     seen.setdefault(tx.source_transaction_id, tx)  # dedupe identical re-sent items
-            next_cursor = body.get("next_cursor")
+            if "next_cursor" not in body:
+                missing_cursor = True
+                break
+            next_cursor = body["next_cursor"]
             if next_cursor is not None and not isinstance(next_cursor, str):
                 invalid_cursor = True
                 break
@@ -305,7 +309,9 @@ class TransactionConnector(_Base):
             reasons.append("schema_version_changed_between_pages")
         if pages > 1:
             reasons.append("source_snapshot_consistency_unverified")
-        if invalid_cursor:
+        if missing_cursor:
+            reasons.append("missing_next_cursor")
+        elif invalid_cursor:
             reasons.append("invalid_next_cursor")
         elif not cursor_done:
             reasons.append("page_limit_reached_before_cursor_end")

@@ -68,3 +68,40 @@ def test_invalid_cursor_after_first_page_still_discloses_partial_window() -> Non
     assert "invalid_next_cursor" in result.completeness.reasons
     assert "source_snapshot_consistency_unverified" in result.completeness.reasons
     assert source.calls == 2
+
+
+def test_missing_cursor_does_not_prove_end_of_window() -> None:
+    class MissingCursor(CursorSource):
+        def request_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            page = super().request_json(*args, **kwargs)
+            del page["next_cursor"]
+            return page
+
+    source = MissingCursor(None)
+    result = TransactionConnector(cast(ConnectorHttpClient, source), timedelta(days=1)).fetch_window(
+        "customer", NOW - timedelta(days=1), NOW
+    )
+    assert result.completeness.status == "INCOMPLETE"
+    assert not result.completeness.cursor_completed
+    assert "missing_next_cursor" in result.completeness.reasons
+    assert source.calls == 1
+
+
+def test_missing_cursor_on_later_page_is_disclosed() -> None:
+    class MissingSecondCursor(CursorSource):
+        def request_json(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            page = super().request_json(*args, **kwargs)
+            if self.calls == 1:
+                page["next_cursor"] = "opaque"
+            else:
+                del page["next_cursor"]
+            return page
+
+    source = MissingSecondCursor(None)
+    result = TransactionConnector(cast(ConnectorHttpClient, source), timedelta(days=1)).fetch_window(
+        "customer", NOW - timedelta(days=1), NOW
+    )
+    assert result.completeness.status == "INCOMPLETE"
+    assert not result.completeness.cursor_completed
+    assert "missing_next_cursor" in result.completeness.reasons
+    assert source.calls == 2

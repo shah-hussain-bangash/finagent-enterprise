@@ -17,6 +17,7 @@ class FakeSource:
         return {
             "items": self.items,
             "total_count": 1,
+            "next_cursor": None,
             "as_of": "2026-09-15T00:00:00+00:00",
             "schema_version": "1.0",
         }

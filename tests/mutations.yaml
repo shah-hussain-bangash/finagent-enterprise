@@ -742,3 +742,10 @@
   find: '            if next_cursor is not None and not isinstance(next_cursor, str):'
   replace: '            if False:'
   tests: [tests/unit/test_transaction_cursor_validation.py::test_non_string_cursor_cannot_prove_the_end]
+
+- id: transaction-cursor-presence
+  control: an omitted pagination cursor cannot mark a transaction window complete
+  file: src/finagent/integrations/sources.py
+  find: "            if \"next_cursor\" not in body:\n                missing_cursor = True\n                break\n            next_cursor = body[\"next_cursor\"]"
+  replace: '            next_cursor = body.get("next_cursor")'
+  tests: [tests/unit/test_transaction_cursor_validation.py::test_missing_cursor_does_not_prove_end_of_window]
