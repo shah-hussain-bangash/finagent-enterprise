@@ -184,10 +184,16 @@ class ConnectorHttpClient:
         def once() -> tuple[bytes, str]:
             try:
                 with self._http.stream("GET", path, headers={"Authorization": f"Bearer {self._key}"}) as r:
+                    if r.status_code == 403:
+                        # A streamed response has not been read, so response.text
+                        # is unavailable. Inspect only a bounded error prefix.
+                        prefix = next(r.iter_bytes(chunk_size=800), b"")
+                        message = prefix.decode(r.encoding or "utf-8", errors="replace")[:200]
+                        kind = ErrorKind.REVOKED if "CONSENT_REVOKED" in message else ErrorKind.FORBIDDEN
+                        raise ConnectorError(kind, self.source)
                     error = _classify(r, self.source)
                     if error is not None:
-                        r.read()
-                        raise _classify(r, self.source) or error
+                        raise error
                     data = bytearray()
                     for chunk in r.iter_bytes():
                         data += chunk
