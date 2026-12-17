@@ -36,11 +36,16 @@ def test_timeout_restores_original_bytes_and_stops(monkeypatch, tmp_path: Path, 
 
 def test_timed_out_process_tree_cannot_keep_running(tmp_path: Path) -> None:
     marker = tmp_path / "child-ran"
-    child = f"import time; from pathlib import Path; time.sleep(1.8); Path({str(marker)!r}).write_text('ran')"
+    ready = tmp_path / "child-ready"
+    child = (
+        f"import time; from pathlib import Path; Path({str(ready)!r}).write_text('ready'); "
+        f"time.sleep(2); Path({str(marker)!r}).write_text('ran')"
+    )
     parent = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(30)"
     start = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
-        mutation_check.run_test([sys.executable, "-c", parent], cwd=tmp_path, timeout=0.7)
+        mutation_check.run_test([sys.executable, "-c", parent], cwd=tmp_path, timeout=1.0)
     assert time.monotonic() - start < 15
-    time.sleep(2)
+    assert ready.exists(), "child did not start before timeout"
+    time.sleep(2.2)
     assert not marker.exists()
