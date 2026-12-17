@@ -238,6 +238,7 @@ class TransactionConnector(_Base):
         invalid_items = False
         invalid_cursor = False
         missing_cursor = False
+        unsupported_window_semantics = False
         last_body: dict[str, Any] = {}
         while pages < self._max_pages:
             query: dict[str, Any] = {
@@ -266,6 +267,12 @@ class TransactionConnector(_Base):
                     reported = total
                     reported_totals.add(reported)
             schema_versions.add(schema)
+            window = body.get("window")
+            if "window" in body and (
+                not isinstance(window, dict)
+                or ("semantics" in window and window["semantics"] != "[from, to)")
+            ):
+                unsupported_window_semantics = True
             if "items" not in body:
                 missing_items = True
             page_items = body.get("items", [])
@@ -307,6 +314,8 @@ class TransactionConnector(_Base):
             reasons.append("transaction_items_invalid")
         if len(schema_versions) > 1:
             reasons.append("schema_version_changed_between_pages")
+        if unsupported_window_semantics:
+            reasons.append("source_window_semantics_unsupported")
         if pages > 1:
             reasons.append("source_snapshot_consistency_unverified")
         if missing_cursor:
@@ -330,7 +339,11 @@ class TransactionConnector(_Base):
             cursor_completed=cursor_done,
             window_start=start,
             window_end=end,
-            window_semantics=str(last_body.get("window", {}).get("semantics", "[from, to)")),
+            window_semantics=str(
+                last_body.get("window", {}).get("semantics", "[from, to)")
+                if isinstance(last_body.get("window", {}), dict)
+                else last_body["window"]
+            ),
             source_as_of=oldest,
             exclusions=[],  # calculation-time exclusions are disclosed by domain.money rules
             reasons=reasons,
