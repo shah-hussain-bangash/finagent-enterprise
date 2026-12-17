@@ -104,7 +104,9 @@ def main(selected: list[str]) -> int:
     for m in mutations:
         path = ROOT / m["file"]
         original_bytes = path.read_bytes()
-        original = original_bytes.decode("utf-8")
+        # Mutation snippets use YAML newlines; match them independently of the
+        # source file's line endings while restoring the exact original bytes.
+        original = original_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         if original.count(m["find"]) != 1:
             print(f"[ERROR]    {m['id']}: snippet not found exactly once in {m['file']}")
             survived.append(m["id"])

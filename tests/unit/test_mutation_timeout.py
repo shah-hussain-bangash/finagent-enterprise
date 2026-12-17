@@ -24,7 +24,8 @@ def test_timeout_restores_original_bytes_and_stops(monkeypatch, tmp_path: Path, 
 
     def timeout(command, *, cwd, timeout):  # type: ignore[no-untyped-def]
         calls.append(command)
-        assert source.read_bytes() == original.replace(b"first", b"changed")
+        normalized = original.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        assert source.read_bytes() == normalized.replace(b"first", b"changed")
         raise subprocess.TimeoutExpired(command, timeout)
 
     monkeypatch.setattr(mutation_check, "ROOT", tmp_path)
@@ -49,3 +50,36 @@ def test_timed_out_process_tree_cannot_keep_running(tmp_path: Path) -> None:
     assert ready.exists(), "child did not start before timeout"
     time.sleep(2.2)
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("original", [b"first\nsecond\n", b"first\r\nsecond\r\n", b"first\rsecond\r"])
+def test_multiline_mutation_matches_and_restores_original_bytes(
+    monkeypatch, tmp_path: Path, original: bytes
+) -> None:  # type: ignore[no-untyped-def]
+    source = tmp_path / "source.py"
+    source.write_bytes(original)
+    (tmp_path / "tests").mkdir()
+    entries = [
+        {
+            "id": "multiline",
+            "control": "synthetic multiline",
+            "file": "source.py",
+            "find": "first\nsecond",
+            "replace": "changed",
+            "tests": ["unused"],
+        }
+    ]
+    (tmp_path / "tests" / "mutations.yaml").write_text(yaml.safe_dump(entries), encoding="utf-8")
+
+    def caught(command, *, cwd, timeout):  # type: ignore[no-untyped-def]
+        assert source.read_bytes() == b"changed\n"
+        report = next(arg.removeprefix("--junitxml=") for arg in command if arg.startswith("--junitxml="))
+        Path(report).write_text(
+            '<testsuite tests="1" failures="1" errors="0" skipped="0"/>', encoding="utf-8"
+        )
+        return 1, "synthetic assertion failure"
+
+    monkeypatch.setattr(mutation_check, "ROOT", tmp_path)
+    monkeypatch.setattr(mutation_check, "run_test", caught)
+    assert mutation_check.main([]) == 0
+    assert source.read_bytes() == original
