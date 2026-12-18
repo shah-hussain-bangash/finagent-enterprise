@@ -1289,6 +1289,31 @@ def test_download_links_are_short_lived_bound_and_rechecked(client, token, setti
 
 
 @pytest.mark.req("SPR-012", "SPR-011", "MST:SEC-001")
+def test_purged_content_is_not_shown_or_issued_as_downloadable(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    response = upload(client, token, analyst, case_id, fx.passport_pdf())
+    assert response.status_code == 201
+    document_id = response.json()["document_id"]
+    link_url = f"/api/v1/documents/{document_id}/download-link"
+    original = client.get(link_url, headers=token(analyst))
+    assert original.status_code == 200
+    before = audit_actions(db_url, case_id=case_id).count("DOCUMENT_LINK_ISSUED")
+    with transaction(session_factory(db_url)) as session:
+        version = session.scalar(
+            select(DocumentVersion).where(DocumentVersion.document_id == uuid.UUID(document_id))
+        )
+        assert version is not None and version.storage_key
+        version.storage_key = None  # synthetic metadata state; no blob deletion is performed
+    detail = client.get(f"/api/v1/documents/{document_id}", headers=token(analyst))
+    assert detail.status_code == 200
+    rejected = client.get(link_url, headers=token(analyst))
+    assert (detail.json()["versions"][0]["downloadable"], rejected.status_code) == (False, 409)
+    assert rejected.json()["error"]["code"] == "RESOURCE_UNAVAILABLE"
+    assert client.get(original.json()["url"], headers=token(analyst)).status_code == 404
+    assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_LINK_ISSUED") == before
+
+
+@pytest.mark.req("SPR-012", "SPR-011", "MST:SEC-001")
 def test_download_rejects_blob_that_does_not_match_recorded_digest(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
     case_id, analyst = case
     data = fx.passport_pdf()

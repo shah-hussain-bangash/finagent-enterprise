@@ -73,6 +73,8 @@ def issue_link(
             ErrorCode.RESOURCE_UNAVAILABLE,
             "This document version is quarantined or not yet scanned and cannot be downloaded.",
         )
+    if not version.storage_key:
+        raise AppError(ErrorCode.RESOURCE_UNAVAILABLE, "This document content is unavailable for download.")
     expires = datetime.now(UTC) + timedelta(seconds=settings.download_link_ttl_seconds)
     claims = {
         "v": 1,
