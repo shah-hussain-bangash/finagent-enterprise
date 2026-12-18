@@ -69,9 +69,9 @@ export function Tabs({ caseId, active, queue }: { caseId: string; active: string
   return (
     <nav aria-label="Case sections" className="tabs">
       {tabs.map(([path, label]) => (
-        <Link key={path} href={`/cases/${caseId}${path}${safeQueue && ["", "/evidence", "/audit", "/agents", "/report", "/documents"].includes(path!) ? `?${new URLSearchParams({ queue: safeQueue })}` : ""}`} aria-current={active === path ? "page" : undefined}>
+        <a key={path} href={`/cases/${caseId}${path}${safeQueue && ["", "/evidence", "/audit", "/agents", "/report", "/documents"].includes(path!) ? `?${new URLSearchParams({ queue: safeQueue })}` : ""}`} aria-current={active === path ? "page" : undefined}>
           {label}
-        </Link>
+        </a>
       ))}
       <Link href={`/workspace/case-overview?${new URLSearchParams({ case: caseId })}`}>Investigation overview</Link>
       <Link href={`/workspace/recorded-transactions?${new URLSearchParams({ case: caseId })}`}>Transactions</Link>

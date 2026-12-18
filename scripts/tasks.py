@@ -53,7 +53,7 @@ def web_check() -> None:
 
 
 def setup() -> None:
-    run(PY, "-m", "pip", "install", "-e", ".[dev]")
+    run(PY, "-m", "pip", "install", "-c", "requirements.lock", "-e", ".[dev]")
     if not (ROOT / ".env").exists():
         shutil.copy(ROOT / ".env.example", ROOT / ".env")
 

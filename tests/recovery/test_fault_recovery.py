@@ -74,6 +74,245 @@ def tenant_of(db_url: str, run_id: str) -> uuid.UUID:
         return r.tenant_id
 
 
+@pytest.mark.req("FR-033", "NQ-020")
+def test_operation_key_cannot_replay_for_different_case_or_target(db_url, run) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    from finagent.core.errors import AppError, ErrorCode
+    from finagent.services.workflow_service.external_ops import OperationSpec, ProbeResult, execute_once
+
+    class Effect:
+        def __init__(self, target_system: str) -> None:
+            self.target_system = target_system
+            self.calls = 0
+
+        def apply(self, operation_key: str) -> str:
+            self.calls += 1
+            return "synthetic"
+
+        def probe(self, operation_key: str) -> ProbeResult:
+            return ProbeResult.NOT_FOUND
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    original, other_target = Effect("synthetic-a"), Effect("synthetic-b")
+    execute_once(factory, spec, original)
+    execute_once(factory, spec, original)
+    assert original.calls == 1
+    for other_spec, effect in [(spec, other_target), (replace(spec, case_id=uuid.uuid4()), original)]:
+        with pytest.raises(AppError) as exc:
+            execute_once(factory, other_spec, effect)
+        assert exc.value.code == ErrorCode.IDEMPOTENCY_CONFLICT
+    assert other_target.calls == 0 and original.calls == 1
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize("phase", ["after_ambiguous_send", "after_interrupted_send"])
+def test_probe_failure_requires_reconciliation(db_url, run, phase: str) -> None:  # type: ignore[no-untyped-def]
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    class Effect:
+        target_system = "synthetic-probe"
+        calls = 0
+
+        def apply(self, operation_key: str) -> str:
+            self.calls += 1
+            raise TimeoutError("synthetic ambiguous send")
+
+        def probe(self, operation_key: str):  # type: ignore[no-untyped-def]
+            raise TimeoutError("synthetic unavailable probe")
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_PROBE",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    effect = Effect()
+    if phase == "after_interrupted_send":
+
+        def interrupt(_point: str) -> None:
+            raise RuntimeError("synthetic interruption")
+
+        with pytest.raises(RuntimeError):
+            execute_once(factory, spec, effect, fault=interrupt)
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, effect)
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+    assert effect.calls == (1 if phase == "after_ambiguous_send" else 0)
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize("response_type", ["malformed", "redirect"])
+def test_unreadable_successful_write_response_requires_reconciliation(
+    db_url, run, response_type: str
+) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    from finagent.integrations.http_client import ConnectorHttpClient
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method == "PUT":
+            if response_type == "redirect":
+                return httpx.Response(302, headers={"location": "http://other.test/status"})
+            return httpx.Response(200, content=b"invalid-json")
+        return httpx.Response(
+            200, json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "UNKNOWN"}
+        )
+
+    http = httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond))
+    client = ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
+    effect = CaseStatusConnector(client, "case", "status", "reason")
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_INVALID_RESPONSE",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    for _ in range(2):
+        with pytest.raises(OutcomeUncertainError):
+            execute_once(factory, spec, effect)
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN" and operation.attempts == 1
+    assert calls == ["PUT", "GET"]
+    http.close()
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+def test_missing_write_acknowledgment_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
+    from unittest.mock import Mock
+
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_ACK",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    client = Mock()
+    client.request_json.side_effect = [{}, {"state": "PENDING"}]
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, CaseStatusConnector(client, "case", "status", "reason"))
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+    assert client.request_json.call_count == 2
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize("field", ["case_ref", "status"])
+def test_mismatched_write_acknowledgment_requires_reconciliation(db_url, run, field: str) -> None:  # type: ignore[no-untyped-def]
+    from unittest.mock import Mock
+
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_ACK_MISMATCH",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    client = Mock()
+    acknowledgment = {"operation_ref": "synthetic", "case_ref": "case", "status": "status"}
+    acknowledgment[field] = "different"
+    client.request_json.side_effect = [acknowledgment, {"state": "APPLIED"}]
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, CaseStatusConnector(client, "case", "status", "reason"))
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+        assert operation.last_error_code == "INCONSISTENT_ACKNOWLEDGMENT"
+    assert client.request_json.call_count == 1
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize(
+    "probe",
+    [
+        {"state": "APPLIED"},
+        {"state": "APPLIED", "case_ref": "wrong", "status": "status"},
+        {"state": "APPLIED", "case_ref": "case", "status": "wrong"},
+    ],
+)
+def test_unbound_applied_probe_requires_reconciliation(db_url, run, probe) -> None:  # type: ignore[no-untyped-def]
+    from unittest.mock import Mock
+
+    from finagent.integrations.sources import CaseStatusConnector
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        execute_once,
+    )
+
+    factory = session_factory(db_url)
+    spec = OperationSpec(
+        tenant_id=tenant_of(db_url, run["run_id"]),
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_UNBOUND_PROBE",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    client = Mock()
+    client.request_json.side_effect = [{}, probe]
+    with pytest.raises(OutcomeUncertainError):
+        execute_once(factory, spec, CaseStatusConnector(client, "case", "status", "reason"))
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN"
+    assert client.request_json.call_count == 2
+
+
 # ------------------------------------------------------------------ leases
 @pytest.mark.release_blocker
 @pytest.mark.req("FR-034", "DIR-031", "NQ-021")

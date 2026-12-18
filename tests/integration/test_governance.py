@@ -347,7 +347,7 @@ def test_retention_terminal_case_eligibility_matrix(client, token, db_url) -> No
 
 
 @pytest.mark.req("FR-039", "DIR-034", "SPR-024")
-def test_retention_document_content_execution_is_safe_and_idempotent(
+def test_document_retention_fails_closed_even_when_config_enabled(
     client,
     make_client,
     token,
@@ -360,6 +360,7 @@ def test_retention_document_content_execution_is_safe_and_idempotent(
     from sqlalchemy import select
 
     from finagent.database.models import (
+        AuditEvent,
         Case,
         Document,
         DocumentExtraction,
@@ -370,7 +371,7 @@ def test_retention_document_content_execution_is_safe_and_idempotent(
         RetentionRule,
     )
     from finagent.database.session import session_factory, transaction
-    from finagent.documents.storage import BlobNotFoundError, new_key
+    from finagent.documents.storage import new_key
 
     # ------------------------------------------------------------------
     # Default configuration must refuse destructive retention.
@@ -657,141 +658,40 @@ def test_retention_document_content_execution_is_safe_and_idempotent(
 
     assert hold["active"] is True
 
-    result = ok(
-        enabled.post(
-            "/api/v1/admin/retention/execute",
-            headers=token(TADMIN),
-        )
-    )
+    # The unsafe blob deletion path stays disabled even if its legacy flag is set.
+    for _ in range(2):
+        refused = enabled.post("/api/v1/admin/retention/execute", headers=token(TADMIN))
+        assert refused.status_code != 200
+        assert refused.json()["error"]["code"] == "FEATURE_DISABLED"
 
-    assert result["dry_run"] is False
-    assert result["execution_enabled"] is True
-    assert result["record_class"] == "document_content"
-    assert result["deletion_executed"] is True
-
-    assert result["eligible"] == 1
-    assert result["held"] == 1
-    assert result["cases_processed"] == 1
-    assert result["blobs_deleted"] == 1
-    assert result["extractions_purged"] == 1
-    assert result["fields_purged"] == 1
-
-    # External purge happened.
-    with pytest.raises(BlobNotFoundError):
-        store.get(purge_key)
-
-    # Active hold preserved its external object.
+    assert store.get(purge_key) == purge_bytes
     assert store.get(held_key) == held_bytes
-
-    # Database sensitive payload was purged, but lineage/hash metadata remains.
     with transaction(factory) as session:
-        purge_version_after = session.get(
-            DocumentVersion,
-            purge_version_id,
-        )
-        held_version_after = session.get(
-            DocumentVersion,
-            held_version_id,
-        )
-
-        purge_extraction_after = session.get(
-            DocumentExtraction,
-            purge_extraction_id,
-        )
-        held_extraction_after = session.get(
-            DocumentExtraction,
-            held_extraction_id,
-        )
-
-        purge_field_after = session.get(
-            DocumentField,
-            purge_field_id,
-        )
-        held_field_after = session.get(
-            DocumentField,
-            held_field_id,
-        )
-
-        assert purge_version_after is not None
-        assert purge_version_after.storage_key is None
-        assert purge_version_after.sha256 == purge_sha
-
-        # Immutable/versioned parent metadata remains, but its legacy
-        # sensitive columns stay scrubbed after migration 0011.
-        assert purge_extraction_after is not None
-        assert purge_extraction_after.segments is None
-
-        assert purge_field_after is not None
-        assert purge_field_after.value_text is None
-
-        purge_extraction_payload_after = session.scalar(
-            select(DocumentExtractionPayload).where(
-                DocumentExtractionPayload.extraction_id == purge_extraction_id,
+        purge_version_after = session.get(DocumentVersion, purge_version_id)
+        held_version_after = session.get(DocumentVersion, held_version_id)
+        assert purge_version_after is not None and purge_version_after.storage_key == purge_key
+        assert held_version_after is not None and held_version_after.storage_key == held_key
+        assert purge_version_after.sha256 == purge_sha and held_version_after.sha256 == held_sha
+        assert not session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.case_id.in_([uuid.UUID(purge_case_id), uuid.UUID(held_case_id)]),
+                AuditEvent.action == "RETENTION_DOCUMENT_CONTENT_PURGED",
             )
-        )
-        purge_field_payload_after = session.scalar(
-            select(DocumentFieldPayload).where(
-                DocumentFieldPayload.field_id == purge_field_id,
+        ).all()
+        for extraction_id in (purge_extraction_id, held_extraction_id):
+            assert (
+                session.scalar(
+                    select(DocumentExtractionPayload).where(
+                        DocumentExtractionPayload.extraction_id == extraction_id
+                    )
+                )
+                is not None
             )
-        )
-
-        assert purge_extraction_payload_after is None
-        assert purge_field_payload_after is None
-
-        assert held_version_after is not None
-        assert held_version_after.storage_key == held_key
-        assert held_version_after.sha256 == held_sha
-
-        assert held_extraction_after is not None
-        assert held_extraction_after.segments is None
-
-        assert held_field_after is not None
-        assert held_field_after.value_text is None
-
-        held_extraction_payload_after = session.scalar(
-            select(DocumentExtractionPayload).where(
-                DocumentExtractionPayload.extraction_id == held_extraction_id,
+        for field_id in (purge_field_id, held_field_id):
+            assert (
+                session.scalar(select(DocumentFieldPayload).where(DocumentFieldPayload.field_id == field_id))
+                is not None
             )
-        )
-        held_field_payload_after = session.scalar(
-            select(DocumentFieldPayload).where(
-                DocumentFieldPayload.field_id == held_field_id,
-            )
-        )
-
-        assert held_extraction_payload_after is not None
-        assert held_extraction_payload_after.segments == [
-            {
-                "page": 1,
-                "text": "SYNTHETIC held extracted text",
-            }
-        ]
-
-        assert held_field_payload_after is not None
-        assert held_field_payload_after.value_text == "SYNTHETIC Held Person"
-
-    # Retry must be safe: the already-purged case remains eligible by age,
-    # but there is no remaining sensitive payload or blob to delete.
-    retry = ok(
-        enabled.post(
-            "/api/v1/admin/retention/execute",
-            headers=token(TADMIN),
-        )
-    )
-
-    assert retry["eligible"] == 1
-    assert retry["held"] == 1
-    assert retry["deletion_executed"] is False
-    assert retry["blobs_deleted"] == 0
-    assert retry["extractions_purged"] == 0
-    assert retry["fields_purged"] == 0
-
-    with pytest.raises(BlobNotFoundError):
-        store.get(purge_key)
-
-    assert store.get(held_key) == held_bytes
-
-    print("RETENTION_DOCUMENT_CONTENT_PURGE_PASSED")
 
 
 @pytest.mark.req("FR-039", "DIR-034", "SPR-024")

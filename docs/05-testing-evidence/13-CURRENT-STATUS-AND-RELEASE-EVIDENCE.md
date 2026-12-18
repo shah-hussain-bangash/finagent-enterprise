@@ -1,5 +1,9 @@
 # Current portfolio status and release evidence
 
+For the current integration-branch candidate, see the [release candidate record](19-RELEASE-CANDIDATE.md)
+and [PR #8](https://github.com/shah-hussain-bangash/finagent-enterprise/pull/8). The results below
+are historical and remain tied to their stated revisions.
+
 For the later local infrastructure branch checks, see the
 [local infrastructure validation record](15-LOCAL-INFRASTRUCTURE-VALIDATION.md). Those checks
 are separate from the default-branch baseline below. The later

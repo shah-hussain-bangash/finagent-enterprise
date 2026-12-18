@@ -84,7 +84,7 @@ def _version_view(session: Session, v: DocumentVersion) -> dict[str, Any]:
         "next_attempt_at": v.next_attempt_at.isoformat() if v.next_attempt_at else None,
         "created_by": v.created_by,
         "created_at": v.created_at.isoformat(),
-        "downloadable": v.status not in ("QUARANTINED", "RECEIVED"),
+        "downloadable": bool(v.storage_key) and v.status not in ("QUARANTINED", "RECEIVED"),
         "extraction": None
         if extraction is None
         else {

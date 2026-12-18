@@ -2,7 +2,7 @@
 .SYNOPSIS
   Read-only diagnostics for the local FinAgent stack. Prints NO secrets (only whether keys are set).
 #>
-param([int]$ApiPort = 8001, [int]$WebPort = 3001)
+param([int]$ApiPort = 8001, [int]$WebPort = 3001, [int]$MockBankPort = 8100)
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 Set-Location $Root
 function Check($name, $ok, $detail) { "{0,-34} {1,-5} {2}" -f $name, ($(if ($ok) { "OK" } else { "FAIL" })), $detail }
@@ -17,6 +17,14 @@ if (Test-Path ".venv\Scripts\python.exe") {
 }
 Check ".env present" (Test-Path ".env") ""
 if (Test-Path ".env") {
+    $settings = @{}
+    Get-Content .env | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object {
+        $key, $value = $_ -split '=', 2
+        $settings[$key] = $value
+    }
+    if (-not $PSBoundParameters.ContainsKey('ApiPort') -and $settings.FINAGENT_API_HOST_PORT) { $ApiPort = [int]$settings.FINAGENT_API_HOST_PORT }
+    if (-not $PSBoundParameters.ContainsKey('WebPort') -and $settings.FINAGENT_WEB_HOST_PORT) { $WebPort = [int]$settings.FINAGENT_WEB_HOST_PORT }
+    if (-not $PSBoundParameters.ContainsKey('MockBankPort') -and $settings.FINAGENT_MOCKBANK_HOST_PORT) { $MockBankPort = [int]$settings.FINAGENT_MOCKBANK_HOST_PORT }
     $keys = Get-Content .env | Where-Object { $_ -match "^[A-Z_]+=" } | ForEach-Object { ($_ -split "=", 2)[0] }
     foreach ($k in "FINAGENT_DATABASE_URL", "FINAGENT_DEV_JWT_SECRET", "FINAGENT_APP_DB_PASSWORD", "FINAGENT_WEB_SESSION_SECRET") {
         Check "  $k set" ($keys -contains $k) "(value not shown)"
@@ -32,6 +40,6 @@ try {
 } catch { Check "password sign-in" $false "API configuration not reachable on $ApiPort" }
 try { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$WebPort/signin" -TimeoutSec 5; Check "web" ($r.StatusCode -eq 200) "" }
 catch { Check "web" $false "not reachable on $WebPort" }
-try { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8100/docs" -TimeoutSec 3; Check "mock bank" ($r.StatusCode -eq 200) "" }
-catch { Check "mock bank" $false "not reachable on 8100" }
+try { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$MockBankPort/docs" -TimeoutSec 3; Check "mock bank" ($r.StatusCode -eq 200) "" }
+catch { Check "mock bank" $false "not reachable on $MockBankPort" }
 & .venv\Scripts\python.exe -m alembic current 2>$null | ForEach-Object { Check "alembic revision" ($_ -match "head") $_ }

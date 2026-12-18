@@ -37,8 +37,10 @@ _TEMPLATE_FIELD = re.compile(r"\{([a-z_]+)\}")
 
 def _classify(response: httpx.Response, source: str) -> ConnectorError | None:
     code = response.status_code
-    if code < 400:
+    if 200 <= code < 300:
         return None
+    if code < 400:
+        return ConnectorError(ErrorKind.INVALID_RESPONSE, source)
     if code == 401:
         return ConnectorError(ErrorKind.UNAUTHORIZED, source)
     if code == 403:
@@ -183,16 +185,39 @@ class ConnectorHttpClient:
 
         def once() -> tuple[bytes, str]:
             try:
-                with self._http.stream("GET", path, headers={"Authorization": f"Bearer {self._key}"}) as r:
+                with self._http.stream(
+                    "GET",
+                    path,
+                    headers={"Authorization": f"Bearer {self._key}", "Accept-Encoding": "identity"},
+                ) as r:
+                    encoded = r.headers.get("content-encoding", "identity").strip().lower() != "identity"
+                    if r.status_code == 403:
+                        if encoded:
+                            raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                        # A streamed response has not been read, so response.text
+                        # is unavailable. Inspect only a bounded error prefix.
+                        prefix = next(r.iter_bytes(chunk_size=800), b"")
+                        message = prefix.decode(r.encoding or "utf-8", errors="replace")[:200]
+                        kind = ErrorKind.REVOKED if "CONSENT_REVOKED" in message else ErrorKind.FORBIDDEN
+                        raise ConnectorError(kind, self.source)
                     error = _classify(r, self.source)
                     if error is not None:
-                        r.read()
-                        raise _classify(r, self.source) or error
+                        raise error
+                    if encoded:
+                        # HTTPX otherwise decompresses a whole received chunk
+                        # before the document size check can reject it.
+                        raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                    if r.status_code != 200 or "content-range" in r.headers:
+                        # The connector did not request a range; a partial or
+                        # bodyless response cannot establish full content.
+                        raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                     data = bytearray()
                     for chunk in r.iter_bytes():
-                        data += chunk
-                        if len(data) > max_bytes:  # bounded download (SPR-017)
+                        if len(chunk) > max_bytes - len(data):  # bounded download (SPR-017)
                             raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                        data += chunk
+                    if not data:
+                        raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                     return bytes(data), r.headers.get("content-type", "application/octet-stream")
             except httpx.TimeoutException as exc:
                 raise ConnectorError(ErrorKind.TIMEOUT, self.source) from exc

@@ -95,6 +95,20 @@ def compute_gaps(
                 gaps.append(
                     _gap("SOURCE_INCOMPLETE", BLOCKING, source, subject, f"incomplete retrieval: {reasons}")
                 )
+            if item.as_of is not None and item.as_of > now:
+                gaps.append(
+                    _gap(
+                        "SOURCE_FUTURE_TIMESTAMP",
+                        REVIEW,
+                        source,
+                        subject,
+                        "source timestamp is later than evidence evaluation time",
+                    )
+                )
+            elif item.freshness == "UNKNOWN":
+                gaps.append(
+                    _gap("SOURCE_FRESHNESS_UNKNOWN", REVIEW, source, subject, "source freshness is unknown")
+                )
             if item.freshness == "STALE" or (item.as_of is not None and now - item.as_of > max_age):
                 gaps.append(_gap("SOURCE_STALE", REVIEW, source, subject, "source data older than threshold"))
         kyc = by_key.get(("KYC_DOCUMENT_LIST", subject))

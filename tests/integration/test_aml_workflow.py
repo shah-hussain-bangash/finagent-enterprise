@@ -150,6 +150,89 @@ def test_blocking_gap_waits_for_evidence_then_continues(env: Env) -> None:
     assert drain(worker, env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
 
 
+@pytest.mark.req("FR-015", "FR-005", "DIR-012")
+@pytest.mark.release_blocker
+def test_unverified_transaction_pages_block_investigation(env: Env, monkeypatch: Any) -> None:
+    from finagent.integrations import factory
+    from finagent.integrations.sources import TransactionConnector
+
+    def paged_transactions(client: Any, max_age: timedelta) -> TransactionConnector:
+        return TransactionConnector(client, max_age, page_size=5)
+
+    monkeypatch.setattr(factory, "TransactionConnector", paged_transactions)
+    case_id, analyst = env.case()
+    run_id = env.start(case_id, analyst)
+    worker = env.make_worker(**env.over)
+
+    assert drain(worker, env.db, run_id, {"WAITING_EVIDENCE"}) == "WAITING_EVIDENCE"
+    case = ok(env.client.get(f"/api/v1/cases/{case_id}", headers=env.token(analyst)))
+    assert case["status"] == "BLOCKED"
+    assert "SOURCE_INCOMPLETE:TRANSACTIONS" in case["blocked_reason"]
+    with transaction(session_factory(env.db)) as session:
+        item = session.scalar(
+            select(EvidenceItem).where(
+                EvidenceItem.case_id == uuid.UUID(case_id),
+                EvidenceItem.source_type == "TRANSACTIONS",
+                EvidenceItem.status == "CURRENT",
+            )
+        )
+        assert item is not None and item.completeness == "INCOMPLETE"
+        assert session.scalar(select(func.count()).select_from(Report)) == 0
+
+
+@pytest.mark.req("FR-006", "FR-015", "FR-031")
+@pytest.mark.parametrize(
+    "changed_field", ["freshness", "completeness", "source_system", "classification", "as_of"]
+)
+def test_evidence_quality_change_invalidates_pending_review(env: Env, changed_field: str) -> None:
+    from finagent.database.seeds import sid
+    from finagent.services.evidence_service.items import EvidenceInput, current_items, record_item
+    from finagent.services.review_service.review import snapshot_drift
+
+    case_id, analyst = env.case()
+    run_id = env.start(case_id, analyst)
+    worker = env.make_worker(**env.over)
+    assert drain(worker, env.db, run_id, {"WAITING_REVIEW"}) == "WAITING_REVIEW"
+    submission = env.submit(case_id, analyst)
+    with transaction(session_factory(env.db)) as session:
+        item = next(
+            item
+            for item in current_items(session, sid("tenant:a"), uuid.UUID(case_id))
+            if item.source_type == "SANCTIONS_SUMMARY"
+        )
+        assert item.content is not None
+        assert item.as_of is not None
+        data = EvidenceInput(
+            source_type=item.source_type,
+            source_ref=item.source_ref,
+            content=item.content,
+            source_system="synthetic-alternate" if changed_field == "source_system" else item.source_system,
+            retrieved_at=datetime.now(UTC),
+            as_of=item.as_of - timedelta(days=365) if changed_field == "as_of" else item.as_of,
+            freshness="STALE" if changed_field == "freshness" else item.freshness,
+            completeness="INCOMPLETE" if changed_field == "completeness" else item.completeness,
+            classification="PUBLIC" if changed_field == "classification" else item.classification,
+        )
+        changed = record_item(
+            session, tenant_id=item.tenant_id, case_id=uuid.UUID(case_id), data=data, created_by="test"
+        )
+        assert changed.created and changed.material
+        assert changed.item.content_hash == item.content_hash
+        assert "CHANGED:SANCTIONS_SUMMARY" in snapshot_drift(
+            session, item.tenant_id, uuid.UUID(case_id), uuid.UUID(submission["snapshot_id"])
+        )
+        replay = record_item(
+            session, tenant_id=item.tenant_id, case_id=uuid.UUID(case_id), data=data, created_by="test"
+        )
+        assert not replay.created and replay.item.id == changed.item.id
+    approval = ok(
+        env.client.get(f"/api/v1/approvals/{submission['approval_request_id']}", headers=env.token(REVIEWER))
+    )
+    assert approval["status"] == "INVALIDATED"
+    assert ok(env.client.get(f"/api/v1/cases/{case_id}", headers=env.token(analyst)))["status"] == "REWORK"
+    assert env.decide(submission, "APPROVE").status_code == 409
+
+
 @pytest.mark.req("AER-037", "SPR-031", "BR-007", "AER-018")
 @pytest.mark.release_blocker
 def test_authority_boundary_in_agent_output_escalates_the_run(env: Env) -> None:

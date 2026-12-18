@@ -27,6 +27,8 @@ const navigation: { title: string; items: View[] }[] = [
     title: "INVESTIGATION",
     items: [
       "Dashboard",
+      "Cases",
+      "Documents",
       "Risk detection",
       "Transactions",
       "Investigation assistant",
@@ -37,6 +39,7 @@ const navigation: { title: string; items: View[] }[] = [
   {
     title: "OVERSIGHT",
     items: [
+      "Approvals",
       "Review comparison",
       "AI evaluation lab",
       "AI security testing",
@@ -44,6 +47,7 @@ const navigation: { title: string; items: View[] }[] = [
       "Agent monitor",
       "Policies & evaluations",
       "Supervisor",
+      "Security",
     ],
   },
 ];

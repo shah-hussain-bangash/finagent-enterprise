@@ -664,8 +664,9 @@ def test_case_note_history_pages_remain_stable_when_new_note_is_added(client, to
 
 def test_document_retention_intent_is_durable_and_never_deletes(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
     from finagent.core.errors import AppError
+    from finagent.database.models import ExternalOperation
     from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
-    from finagent.services.governance_service.document_retention_intent import prepare_intent
+    from finagent.services.governance_service.document_retention_intent import OPERATION_TYPE, prepare_intent
     from tests.helpers import principal
 
     case_id, analyst = case
@@ -698,6 +699,34 @@ def test_document_retention_intent_is_durable_and_never_deletes(client, token, d
             ),
             {"tenant": tenant},
         )
+    # A failure after the intent and audit write must roll both back and leave
+    # the separately stored encrypted document readable.
+    with pytest.raises(RuntimeError, match="synthetic rollback"), transaction(factory) as session:
+        prepared = prepare_intent(session, ctx, version_id)
+        assert prepared["deletion_dispatched"] is False
+        raise RuntimeError("synthetic rollback")
+    with transaction(factory) as session:
+        assert (
+            session.scalar(
+                select(ExternalOperation).where(
+                    ExternalOperation.tenant_id == tenant,
+                    ExternalOperation.operation_type == OPERATION_TYPE,
+                    ExternalOperation.operation_key == f"document-version:{version_id}",
+                )
+            )
+            is None
+        )
+        assert not session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.action == "DOCUMENT_RETENTION_INTENT_PREPARED",
+                AuditEvent.case_id == uuid.UUID(case_id),
+            )
+        ).all()
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None and version.storage_key is not None
+        preserved_key = version.storage_key
+    assert client.app.state.document_ports.store.get(preserved_key) == fx.passport_pdf()
+
     with transaction(factory) as session:
         first = prepare_intent(session, ctx, version_id)
     with transaction(factory) as session:
@@ -730,6 +759,100 @@ def test_document_retention_intent_is_durable_and_never_deletes(client, token, d
     )
     with pytest.raises(AppError), transaction(factory) as session:
         prepare_intent(session, other, version_id)
+
+
+def test_retention_intent_rechecks_hold_after_concurrent_commit(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+
+    from finagent.core.errors import AppError
+    from finagent.database.models import ExternalOperation
+    from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
+    from finagent.services.governance_service.document_retention_intent import OPERATION_TYPE, prepare_intent
+    from finagent.services.governance_service.retention import HoldRequest, place_hold
+
+    case_id, analyst = case
+    uploaded = upload(client, token, analyst, case_id, fx.passport_pdf())
+    assert uploaded.status_code == 201, uploaded.text
+    version_id = uuid.UUID(uploaded.json()["versions"][0]["version_id"])
+    tenant = sid("tenant:a")
+    factory = session_factory(db_url)
+    ctx = PrincipalContext(
+        principal_id=principal("a", "tenantadmin1"),
+        tenant_id=tenant,
+        kind=PrincipalKind.USER,
+        roles=frozenset({Role.TENANT_ADMIN}),
+        mfa_satisfied=True,
+    )
+    assert (
+        client.get("/api/v1/admin/retention-rules", headers=token(subject("a", "tenantadmin1"))).status_code
+        == 200
+    )
+    with transaction(factory) as session:
+        session.execute(
+            text("UPDATE cases SET status='COMPLETED', status_changed_at=:when WHERE id=:id"),
+            {"when": datetime.now(UTC) - timedelta(days=60), "id": uuid.UUID(case_id)},
+        )
+        session.execute(
+            text(
+                "UPDATE retention_rules SET status='APPROVED', retention_days=30 "
+                "WHERE tenant_id=:tenant AND record_class='document_content'"
+            ),
+            {"tenant": tenant},
+        )
+
+    started = Event()
+    app_name = f"intent-hold-{uuid.uuid4().hex}"
+
+    def prepare() -> None:
+        with transaction(factory) as session:
+            session.execute(text("SELECT set_config('application_name', :name, true)"), {"name": app_name})
+            started.set()
+            prepare_intent(session, ctx, version_id)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with transaction(factory) as session:
+            place_hold(
+                session, ctx, HoldRequest(case_id=uuid.UUID(case_id), reason="Synthetic concurrent hold")
+            )
+            holder_pid = session.scalar(text("SELECT pg_backend_pid()"))
+            pending = executor.submit(prepare)
+            assert started.wait(10)
+            deadline = monotonic() + 10
+            while monotonic() < deadline:
+                with factory() as observer:
+                    waiting = observer.scalar(
+                        text(
+                            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                            "WHERE application_name = :name AND wait_event_type = 'Lock' "
+                            "AND :holder = ANY(pg_blocking_pids(pid)))"
+                        ),
+                        {"name": app_name, "holder": holder_pid},
+                    )
+                if waiting:
+                    break
+                sleep(0.05)
+            else:
+                pytest.fail("Intent preparation did not wait for the concurrent hold")
+        with pytest.raises(AppError):
+            pending.result(timeout=10)
+
+    with transaction(factory) as session:
+        assert (
+            session.scalar(
+                select(ExternalOperation).where(
+                    ExternalOperation.tenant_id == tenant,
+                    ExternalOperation.operation_type == OPERATION_TYPE,
+                    ExternalOperation.operation_key == f"document-version:{version_id}",
+                )
+            )
+            is None
+        )
+        version = session.get(DocumentVersion, version_id)
+        assert version is not None and version.storage_key is not None
+        preserved_key = version.storage_key
+    assert client.app.state.document_ports.store.get(preserved_key) == fx.passport_pdf()
 
 
 def test_case_note_retention_preview_requires_rule_and_respects_hold(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
@@ -1163,6 +1286,58 @@ def test_download_links_are_short_lived_bound_and_rechecked(client, token, setti
     assert r.status_code == 200, r.text
     assert client.get(link["url"], headers=token(analyst)).status_code == 404
     assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_DOWNLOADED") == 1
+
+
+@pytest.mark.req("SPR-012", "SPR-011", "MST:SEC-001")
+def test_purged_content_is_not_shown_or_issued_as_downloadable(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    response = upload(client, token, analyst, case_id, fx.passport_pdf())
+    assert response.status_code == 201
+    document_id = response.json()["document_id"]
+    link_url = f"/api/v1/documents/{document_id}/download-link"
+    original = client.get(link_url, headers=token(analyst))
+    assert original.status_code == 200
+    before = audit_actions(db_url, case_id=case_id).count("DOCUMENT_LINK_ISSUED")
+    with transaction(session_factory(db_url)) as session:
+        version = session.scalar(
+            select(DocumentVersion).where(DocumentVersion.document_id == uuid.UUID(document_id))
+        )
+        assert version is not None and version.storage_key
+        version.storage_key = None  # synthetic metadata state; no blob deletion is performed
+    detail = client.get(f"/api/v1/documents/{document_id}", headers=token(analyst))
+    assert detail.status_code == 200
+    rejected = client.get(link_url, headers=token(analyst))
+    assert (detail.json()["versions"][0]["downloadable"], rejected.status_code) == (False, 409)
+    assert rejected.json()["error"]["code"] == "RESOURCE_UNAVAILABLE"
+    assert client.get(original.json()["url"], headers=token(analyst)).status_code == 404
+    assert audit_actions(db_url, case_id=case_id).count("DOCUMENT_LINK_ISSUED") == before
+
+
+@pytest.mark.req("SPR-012", "SPR-011", "MST:SEC-001")
+def test_download_rejects_blob_that_does_not_match_recorded_digest(client, token, db_url, case) -> None:  # type: ignore[no-untyped-def]
+    case_id, analyst = case
+    data = fx.passport_pdf()
+    response = upload(client, token, analyst, case_id, data)
+    assert response.status_code == 201
+    document_id = response.json()["document_id"]
+    link = client.get(f"/api/v1/documents/{document_id}/download-link", headers=token(analyst)).json()
+    with transaction(session_factory(db_url)) as session:
+        version = session.scalar(
+            select(DocumentVersion).where(DocumentVersion.document_id == uuid.UUID(document_id))
+        )
+        assert version is not None and version.storage_key is not None
+        storage_key = version.storage_key
+    # Re-encrypt different bytes under the correct key: AEAD succeeds, so the stored digest must reject them.
+    store = client.app.state.document_ports.store
+    store.put(storage_key, b"different synthetic document")
+    rejected = client.get(link["url"], headers=token(analyst))
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert "integrity" in rejected.json()["error"]["message"].lower()
+    assert "DOCUMENT_DOWNLOADED" not in audit_actions(db_url, case_id=case_id)
+    store.put(storage_key, data)
+    restored = client.get(link["url"], headers=token(analyst))
+    assert restored.status_code == 200 and restored.content == data
 
 
 @pytest.mark.req("MST:SEC-001", "FR-002", "SPR-011")
