@@ -10,7 +10,7 @@ export FINAGENT_TEST_DATABASE_URL ?= postgresql+psycopg://finagent:finagent@127.
 # Hosts without GNU make (e.g. Windows): `python scripts/tasks.py <target>` runs the same targets.
 
 setup:            ## install backend (editable) + dev tools
-	$(PY) -m pip install -e ".[dev]"
+	$(PY) -m pip install -c requirements.lock -e ".[dev]"
 	@test -f .env || cp .env.example .env
 
 deps-up:          ## start PostgreSQL + Redis only

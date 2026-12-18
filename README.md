@@ -202,7 +202,17 @@ For current gaps and decisions, see the [UI tracker](docs/production-ui-work-tra
 
 ## Run locally
 
+For the current integration candidate, see the [release evidence record](docs/05-testing-evidence/19-RELEASE-CANDIDATE.md).
+
 Use a dedicated synthetic environment. Prerequisites and ports should be checked for the machine: Python 3.12, Node.js 22 and Docker Desktop are documented for the local Windows setup. Test fixtures can reset their configured test database; check its target before execution.
+
+The default Compose project is `finagent`, so the commands below can reuse existing containers and volumes. For a separate synthetic installation, choose a unique project name and unused ports, then pass them to setup, for example:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -ComposeProject finagent-rehearsal -PgPort 55442 -RedisPort 56389 -ApiPort 8011 -WebPort 3011 -MockBankPort 8110
+```
+
+Verify that the project name and all five ports are unused before running it. The project and ports are saved in the new checkout's `.env`; use that same checkout for startup. An existing `.env` is preserved and must already name the requested project. A full clean-checkout rehearsal remains pending.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
@@ -241,3 +251,17 @@ Record the exact commit, environment, command, results, skips and artifacts for 
 ## Current priorities
 
 Finish a coherent analyst and reviewer UI; validate keyboard, screen-reader, responsive and realistic-volume journeys; strengthen reproducible documentation and evidence; establish independent AI and security evaluation; verify approved integrations and recovery in a target environment; and obtain accountable institutional decisions before claiming production readiness.
+
+## Historical development-branch evidence
+
+The results below are historical synthetic checks for their stated revisions, not current-head or production acceptance.
+
+On **24 November 2026**, [run #77](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45394113664) passed all seven jobs at branch revision [`a6c157b`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/a6c157b8d059fdc1ac93cbaa3d158050395c7ebf). Its browser job passed **17 synthetic scenarios**, including an analyst and independent reviewer completing an investigation and separate recovery checks for an accepted report withdrawal and workflow cancellation after simulated gateway errors. The test suite verifies recorded report versions and evidence references. The CI run built images without publishing or signing them. This evidence applies to that revision and synthetic environment; it is not production or live-provider acceptance.
+
+On **23 November 2026**, [run #62](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45165370460) passed all seven jobs for integration-branch revision [`54b2936`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/54b2936a40e4faf1bef67e5c862ce39b4f99ae24). Its browser job passed nine synthetic scenarios, including keyboard navigation and recovery after a case update's response was lost; integration, selected security-control mutation checks and container image builds also passed. The browser job uploaded its test report as an artifact. The images were built without being published or signed. This result belongs to that branch and revision, and does not establish a production deployment or acceptance.
+
+On **24 November 2026**, [run #68](https://github.com/shah-hussain-bangash/finagent-enterprise/actions/runs/45354786714) passed all seven jobs for integration-branch revision [`f70ec41`](https://github.com/shah-hussain-bangash/finagent-enterprise/commit/f70ec4197ca8add231ac35017b1a470e5d20ff9f). Ten synthetic browser scenarios passed, including a single case that recovers an uncertain update and continues through evidence review, report submission and independent approval. The test verifies the reviewed version, snapshot and evidence references; it later reopens the case. See the [acceptance record](docs/05-testing-evidence/14-SYNTHETIC-ACCEPTANCE-RECORD.md) for scope and reproduction. This is evidence for the tested revision, not production acceptance.
+
+### Capability map screenshot
+
+![Local synthetic capability map](docs/07-case-study/images/capability-map-2026-11-26.png)

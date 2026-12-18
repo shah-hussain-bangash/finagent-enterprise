@@ -21,6 +21,81 @@ pytestmark = pytest.mark.integration
 SUP = subject("a", "supervisor1")
 
 
+def test_status_filter_confirms_applied_scope(client, token) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    status = client.get(f"/api/v1/cases/{case_id}", headers=token(analyst)).json()["status"]
+    matching = client.get("/api/v1/cases", params={"status": status}, headers=token(analyst))
+    assert matching.status_code == 200, matching.text
+    assert matching.json()["applied_filters"]["status"] == status
+    assert case_id in [item["case_id"] for item in matching.json()["items"]]
+    other = client.get("/api/v1/cases", params={"status": "CANCELLED"}, headers=token(analyst))
+    assert other.status_code == 200, other.text
+    assert other.json()["applied_filters"]["status"] == "CANCELLED"
+    assert case_id not in [item["case_id"] for item in other.json()["items"]]
+    foreign = client.get(
+        "/api/v1/cases", params={"status": status}, headers=token(subject("b", "supervisor1"))
+    )
+    assert foreign.status_code == 200
+    assert case_id not in [item["case_id"] for item in foreign.json()["items"]]
+
+
+def test_alert_type_filter_is_scoped_and_validated(client, token) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    case = client.get(f"/api/v1/cases/{case_id}", headers=token(SUP)).json()
+    alert_type = case["alert_type"]
+    matching = client.get("/api/v1/cases", params={"alert_type": alert_type}, headers=token(analyst))
+    assert matching.status_code == 200, matching.text
+    assert matching.json()["applied_filters"]["alert_type"] == alert_type
+    assert case_id in [item["case_id"] for item in matching.json()["items"]]
+    other = client.get("/api/v1/cases", params={"alert_type": "UNMATCHED_TYPE"}, headers=token(analyst))
+    assert other.status_code == 200, other.text
+    assert case_id not in [item["case_id"] for item in other.json()["items"]]
+    foreign = client.get(
+        "/api/v1/cases", params={"alert_type": alert_type}, headers=token(subject("b", "supervisor1"))
+    )
+    assert foreign.status_code == 200, foreign.text
+    assert case_id not in [item["case_id"] for item in foreign.json()["items"]]
+    invalid = client.get("/api/v1/cases", params={"alert_type": "BAD!"}, headers=token(analyst))
+    assert invalid.status_code == 400
+
+
+def test_alert_reference_filter_is_exact_scoped_and_validated(client, token) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    ref = client.get(f"/api/v1/cases/{case_id}", headers=token(SUP)).json()["source_alert_id"]
+    matching = client.get("/api/v1/cases", params={"alert_ref": ref}, headers=token(analyst))
+    assert matching.status_code == 200, matching.text
+    assert matching.json()["applied_filters"]["alert_ref"] == ref
+    assert case_id in [item["case_id"] for item in matching.json()["items"]]
+    unmatched = client.get("/api/v1/cases", params={"alert_ref": ref + "-extra"}, headers=token(analyst))
+    assert unmatched.status_code == 200
+    assert case_id not in [item["case_id"] for item in unmatched.json()["items"]]
+    foreign = client.get(
+        "/api/v1/cases", params={"alert_ref": ref}, headers=token(subject("b", "supervisor1"))
+    )
+    assert foreign.status_code == 200 and not foreign.json()["items"]
+    for bad in ("bad reference", "x" * 201):
+        invalid = client.get("/api/v1/cases", params={"alert_ref": bad}, headers=token(analyst))
+        assert invalid.status_code == 400
+
+
+def test_case_queue_direct_assignment_filter_preserves_scope(client, token) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    mine = client.get("/api/v1/cases?assigned_to_me=true", headers=token(analyst))
+    assert mine.status_code == 200, mine.text
+    assert mine.json()["applied_filters"]["assigned_to_me"] is True
+    assert case_id in [item["case_id"] for item in mine.json()["items"]]
+    supervisor = client.get("/api/v1/cases?assigned_to_me=true", headers=token(SUP))
+    assert supervisor.status_code == 200, supervisor.text
+    assert case_id not in [item["case_id"] for item in supervisor.json()["items"]]
+    other_tenant = client.get("/api/v1/cases?assigned_to_me=true", headers=token(subject("b", "supervisor1")))
+    assert other_tenant.status_code == 200, other_tenant.text
+    assert case_id not in [item["case_id"] for item in other_tenant.json()["items"]]
+
+
 def force_status(db_url: str, case_id: str, status: str) -> None:
     """Test arrangement only: put a case into a status reached by a later phase's service."""
     with transaction(session_factory(db_url)) as s:
@@ -38,6 +113,23 @@ def investigating(client, token, db_url):  # type: ignore[no-untyped-def]
     case_id = ingest(client, token)["case_id"]
     force_status(db_url, case_id, "INVESTIGATING")
     return case_id, assigned_analyst(client, token, case_id)
+
+
+def test_assignee_search_is_case_scoped_and_requires_supervisor_mfa(client, token, db_url) -> None:  # type: ignore[no-untyped-def]
+    case_id = ingest(client, token)["case_id"]
+    assigned = assigned_analyst(client, token, case_id)
+    url = f"/api/v1/cases/{case_id}/eligible-assignees"
+    payload = {"role": "ANALYST", "q": "analyst"}
+    response = client.post(url, json=payload, headers=token(SUP))
+    assert response.status_code == 200, response.text
+    results = response.json()["items"]
+    assigned_id = str(principal("a", assigned.split(".")[1].split("@")[0]))
+    assert results and all(person["id"] != assigned_id for person in results)
+    assert all("analyst" in person["display_name"].lower() for person in results)
+    assert client.post(url, json=payload, headers=token(SUP, mfa=False)).status_code == 401
+    assert client.post(url, json=payload, headers=token(assigned)).status_code == 403
+    assert client.post(url, json=payload, headers=token(subject("b", "supervisor1"))).status_code == 404
+    assert "CASE_ASSIGNEE_SEARCHED" in audit_actions(db_url, case_id=case_id)
 
 
 @pytest.mark.req("FR-004", "UI-002", "FR-011", "MST:API-003")

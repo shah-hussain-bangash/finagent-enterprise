@@ -13,15 +13,97 @@ from pathlib import Path
 import pytest
 
 from finagent.core.crypto import DecryptionError, Encryptor
+from finagent.core.errors import AppError
 from finagent.documents import formats, parsers
 from finagent.documents.extraction import extract, parse_money
 from finagent.documents.parsers import ParseLimits, parse
 from finagent.documents.sandbox import SandboxConfig, run_parser
 from finagent.documents.scanner import ClamdScanner, LocalTestSignatureScanner, ScanVerdict
 from finagent.documents.storage import LocalBlobStore, new_key
+from finagent.services.document_service.ingest import _check_supported
 from tests import doc_fixtures as fx
 
 LIMITS = ParseLimits()
+
+
+def test_cheque_upload_supports_readable_document_formats_only() -> None:
+    _check_supported("application/pdf", "CHEQUE")
+    _check_supported(formats.DOCX, "CHEQUE")
+    _check_supported("text/csv", "BANK_STATEMENT")
+    with pytest.raises(AppError):
+        _check_supported("text/csv", "CHEQUE")
+    with pytest.raises(AppError):
+        _check_supported("image/png", "CHEQUE")
+
+
+def test_synthetic_cheque_extraction_preserves_uncertainty_and_provenance() -> None:
+    result = extract(
+        "CHEQUE",
+        {
+            "status": "PARSED",
+            "segments": [
+                {
+                    "page": 1,
+                    "text": (
+                        "Cheque number: ABC-1234\nCheque date: 2026-01-12\nCheque amount: AED 100.00\n"
+                        "Payee: Synthetic Person\nBank name: Synthetic Bank\nCheque amount: AED 200.00"
+                    ),
+                }
+            ],
+        },
+    )
+    amounts = [field for field in result if field.field_key == "cheque_amount"]
+    assert len(amounts) == 2 and all(field.validation_status == "CONFLICTING" for field in amounts)
+    assert all(field.page == 1 and field.currency == "AED" for field in amounts)
+    assert next(field for field in result if field.field_key == "payee").validation_status == "UNVERIFIED"
+    invalid = extract("CHEQUE", {"status": "PARSED", "segments": [{"text": "Cheque amount: 100"}]})
+    assert (
+        next(field for field in invalid if field.field_key == "cheque_amount").validation_status
+        == "INVALID_FORMAT"
+    )
+    assert next(field for field in invalid if field.field_key == "cheque_date").value_state == "MISSING"
+    unreadable = extract("CHEQUE", {"status": "OCR_UNAVAILABLE"})
+    assert all(field.value_state == "EXTRACTION_FAILED" for field in unreadable)
+
+
+def test_synthetic_cheque_pdf_can_be_parsed_and_reviewed() -> None:
+    document = fx.cheque_pdf()
+    assert formats.check("application/pdf", document).ok
+    parsed = parse("application/pdf", document, LIMITS)
+    assert parsed["status"] == parsers.PARSED
+    fields = {field.field_key: field for field in extract("CHEQUE", parsed)}
+    assert fields["cheque_number"].value_text == "DEMO-1234"
+    assert fields["cheque_date"].value_text == "2026-01-12"
+    assert fields["cheque_amount"].currency == "AED"
+    assert fields["payee"].value_text == "Synthetic Person"
+    assert fields["bank_name"].value_text == "Synthetic Bank"
+    assert all(field.page == 1 for field in fields.values())
+    assert fields["payee"].validation_status == "UNVERIFIED"
+
+
+def test_cheque_ocr_values_require_human_verification() -> None:
+    parsed = {
+        "status": "PARSED",
+        "ocr_provider": "synthetic-test",
+        "segments": [
+            {
+                "page": 2,
+                "text": "Cheque date: 2026-01-12\nCheque amount: AED 100.00\n"
+                "Cheque number: DEMO-1234\nCheque number: DEMO-4321",
+            }
+        ],
+    }
+    fields = extract("CHEQUE", parsed)
+    present = [field for field in fields if field.value_state == "PRESENT"]
+    assert all(
+        field.page == 2 and "human verification required" in field.confidence_note for field in present
+    )
+    assert next(field for field in present if field.field_key == "cheque_amount").validation_status == (
+        "UNVERIFIED"
+    )
+    assert all(
+        field.validation_status == "CONFLICTING" for field in present if field.field_key == "cheque_number"
+    )
 
 
 @pytest.mark.req("FR-013", "DIR-014", "SPR-017")

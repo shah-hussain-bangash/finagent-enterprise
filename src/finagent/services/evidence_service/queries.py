@@ -60,7 +60,12 @@ def snapshot_view(s: EvidenceSnapshot) -> dict[str, Any]:
 
 
 def case_evidence(
-    session: Session, ctx: PrincipalContext, raw_case_id: str, max_age: timedelta
+    session: Session,
+    ctx: PrincipalContext,
+    raw_case_id: str,
+    max_age: timedelta,
+    *,
+    include_content: bool = True,
 ) -> dict[str, Any]:
     require(ctx, Permission.CASE_READ)
     case = load_scoped_case(session, ctx, raw_case_id)
@@ -73,11 +78,23 @@ def case_evidence(
     return {
         "case_id": str(case.id),
         "requirements_version": snaps.requirement_for(alert.alert_type).version if alert else None,
-        "items": [item_view(i) for i in items],
+        "items": [item_view(i, include_content=include_content) for i in items],
         "gaps": gaps,
         "conflicts": [conflict_view(c) for c in snaps.conflicts_for(session, ctx.tenant_id, case.id)],
         "latest_snapshot": snapshot_view(latest) if latest else None,
     }
+
+
+def search_evidence(
+    session: Session, ctx: PrincipalContext, raw_case_id: str, limit: int, source_type: str | None = None
+) -> dict[str, Any]:
+    """Load only the scoped current items needed by the bounded search."""
+    require(ctx, Permission.CASE_READ)
+    case = load_scoped_case(session, ctx, raw_case_id)
+    if case is None:
+        raise not_found()
+    items = current_items(session, ctx.tenant_id, case.id, limit=limit, source_type=source_type)
+    return {"case_id": str(case.id), "items": [item_view(item) for item in items]}
 
 
 def list_snapshots(session: Session, ctx: PrincipalContext, raw_case_id: str) -> dict[str, Any]:

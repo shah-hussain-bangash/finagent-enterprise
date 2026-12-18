@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { signOut } from "@/app/actions";
 import { MainNavigation } from "@/components/MainNavigation";
+import { PortalIcon } from "@/components/PortalIcon";
 import { getSession } from "@/lib/session";
 import {
   sessionIdentity,
@@ -36,6 +37,16 @@ const NAV: readonly NavItem[] = [
     href: "/cases",
     label: "Case queue",
     anyPermission: ["CASE_READ"],
+  },
+  {
+    href: "/alerts/inbox",
+    label: "Alert inbox",
+    anyPermission: ["CASE_READ"],
+  },
+  {
+    href: "/capabilities",
+    label: "Capabilities",
+    anyPermission: ["CASE_READ", "APPROVAL_DECIDE", "PLATFORM_OPERATE", "AUDIT_READ", "EVALUATION_RUN", "TENANT_ADMIN"],
   },
   {
     href: "/approvals",
@@ -132,7 +143,7 @@ export default async function RootLayout({
 
   return (
     <html lang="en">
-      <body>
+      <body className={session ? "portal-authenticated" : undefined}>
         <a
           href="#main"
           className="skip-link"
@@ -142,11 +153,12 @@ export default async function RootLayout({
 
         <header className="top">
           <span className="brand">
+            {session ? <PortalIcon name="brand" className="portal-brand-icon" /> : null}
             FinAgent Enterprise
           </span>
 
           {session ? (
-            <MainNavigation items={visibleNav.map(({ href, label }) => ({ href, label }))} />
+            <MainNavigation items={visibleNav.map(({ href, label }) => ({ href, label }))} showAuthenticator={session.token.startsWith("fa_pwd_")} canPublishPolicy={identity?.permissions.includes("POLICY_PUBLISH") === true} />
           ) : null}
 
           {session ? (

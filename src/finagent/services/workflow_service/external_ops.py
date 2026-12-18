@@ -59,12 +59,24 @@ class OutcomeUncertainError(Exception):
         self.operation_id = operation_id
 
 
+class InconsistentAcknowledgmentError(Exception):
+    """The provider acknowledged a different operation; manual reconciliation is required."""
+
+
 class ExternalEffect(Protocol):
     target_system: str
 
     def apply(self, operation_key: str) -> str | None: ...  # provider reference
 
     def probe(self, operation_key: str) -> ProbeResult: ...
+
+
+def _probe_safely(effect: ExternalEffect, operation_key: str) -> ProbeResult:
+    try:
+        return effect.probe(operation_key)
+    except Exception:
+        # A failed status lookup cannot establish whether a prior send landed.
+        return ProbeResult.UNKNOWN
 
 
 @dataclass(frozen=True)
@@ -149,7 +161,11 @@ def execute_once(
             )
             .with_for_update()
         ).one()
-        if op.request_hash != spec.request_hash:
+        if (
+            op.request_hash != spec.request_hash
+            or op.case_id != spec.case_id
+            or op.target_system != effect.target_system
+        ):
             raise AppError(ErrorCode.IDEMPOTENCY_CONFLICT, "Operation key reused with a different request.")
         if op.status in ("CONFIRMED", "RECONCILED_APPLIED"):
             return op  # already applied: never a second effect
@@ -157,7 +173,7 @@ def execute_once(
             raise OutcomeUncertainError(op.id)
         became_uncertain = False
         if op.status == "SENT":  # a previous attempt never recorded its outcome: ask first
-            probe = effect.probe(op.operation_key)
+            probe = _probe_safely(effect, op.operation_key)
             if probe is ProbeResult.APPLIED:
                 op.status, op.updated_at = "CONFIRMED", datetime.now(UTC)
                 _audit(s, op, "EXTERNAL_OPERATION_CONFIRMED", "SUCCESS", via="probe")
@@ -175,9 +191,12 @@ def execute_once(
         fault("before_external_apply")
     error: str | None = None
     rejected: EffectRejectedError | None = None
+    inconsistent_acknowledgment = False
     reference: str | None = None
     try:
         reference = effect.apply(spec.operation_key)
+    except InconsistentAcknowledgmentError:
+        inconsistent_acknowledgment = True
     except EffectRejectedError as exc:
         rejected = exc
     except Exception as exc:  # timeout / transport error AFTER sending: outcome is ambiguous
@@ -189,14 +208,16 @@ def execute_once(
         fence(s)
         op = s.scalars(select(ExternalOperation).where(ExternalOperation.id == op.id).with_for_update()).one()
         now = datetime.now(UTC)
-        if rejected is not None:
+        if inconsistent_acknowledgment:
+            _mark_uncertain(s, op, "INCONSISTENT_ACKNOWLEDGMENT")
+        elif rejected is not None:
             op.status, op.last_error_code, op.updated_at = "FAILED", rejected.code[:64], now
             _audit(s, op, "EXTERNAL_OPERATION_REJECTED", "FAILED", error_code=rejected.code)
         elif error is None:
             op.status, op.provider_reference, op.updated_at = "CONFIRMED", reference, now
             _audit(s, op, "EXTERNAL_OPERATION_CONFIRMED", "SUCCESS", via="apply")
         else:
-            probe = effect.probe(op.operation_key)
+            probe = _probe_safely(effect, op.operation_key)
             if probe is ProbeResult.APPLIED:
                 op.status, op.updated_at = "CONFIRMED", now
                 _audit(s, op, "EXTERNAL_OPERATION_CONFIRMED", "SUCCESS", via="probe_after_error")

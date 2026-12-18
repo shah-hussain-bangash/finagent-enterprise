@@ -51,8 +51,12 @@ resistant authentication, real Entra deployment evidence or certification. The
 setting refuses startup outside local/test. Institution-approved factor types,
 recovery, rotation, enrollment identity proofing, device policy and key custody
 remain open under SEC-D02/DEC-35. No self-service reset, bypass flag, recovery code
-or manually asserted MFA mechanism is introduced. Owner recovery tooling is not
-implemented; an enrolled factor cannot be replaced by the enrollment console.
+or manually asserted MFA mechanism is introduced. In local/test only, the owner
+console can revoke a synthetic account's factor with a reason and explicit
+confirmation. Revocation increments the factor version and invalidates existing
+grants. A disabled factor can subsequently be re-enrolled only after verifying
+possession of a newly generated authenticator code. Both actions are audited;
+this is not an institutional identity-recovery procedure.
 
 ## Verification
 

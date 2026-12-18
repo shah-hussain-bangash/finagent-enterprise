@@ -9,11 +9,25 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
 import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, exists, false, literal, or_, select, true, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    String,
+    and_,
+    cast,
+    exists,
+    false,
+    literal,
+    or_,
+    select,
+    true,
+    tuple_,
+)
 from sqlalchemy.orm import Session
 
 from finagent.core.errors import AppError, ErrorCode
@@ -212,14 +226,57 @@ def list_cases(
     *,
     limit: int,
     status: str | None = None,
+    priority: str | None = None,
+    case_ref: str | None = None,
+    assigned_to_me: bool = False,
+    alert_type: str | None = None,
+    alert_ref: str | None = None,
     cursor: str | None = None,
 ) -> dict[str, Any]:
     require(ctx, Permission.CASE_READ)
     stmt = _scoped(ctx)
+    if alert_ref is not None:
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,200}", alert_ref):
+            raise AppError(
+                ErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid alert reference filter.", {"field": "alert_ref"}
+            )
+        stmt = stmt.where(Alert.source_alert_id == alert_ref)
+    if alert_type is not None:
+        if not re.fullmatch(r"[A-Z0-9_]{1,64}", alert_type):
+            raise AppError(
+                ErrorCode.SCHEMA_VALIDATION_FAILED, "Invalid alert type filter.", {"field": "alert_type"}
+            )
+        stmt = stmt.where(Alert.alert_type == alert_type)
+    if assigned_to_me:
+        if ctx.principal_id is None:
+            stmt = stmt.where(false())
+        else:
+            stmt = stmt.where(
+                exists().where(
+                    CaseAssignment.tenant_id == Case.tenant_id,
+                    CaseAssignment.case_id == Case.id,
+                    CaseAssignment.principal_id == ctx.principal_id,
+                    CaseAssignment.active.is_(True),
+                )
+            )
     if status is not None:
         if status not in CaseStatus.__members__:
             raise AppError(ErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown status filter.", {"field": "status"})
         stmt = stmt.where(Case.status == status)
+    if priority is not None:
+        if priority not in {"LOW", "NORMAL", "HIGH", "URGENT"}:
+            raise AppError(
+                ErrorCode.SCHEMA_VALIDATION_FAILED, "Unknown priority filter.", {"field": "priority"}
+            )
+        stmt = stmt.where(Case.priority == priority)
+    if case_ref is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]{8}", case_ref):
+            raise AppError(
+                ErrorCode.SCHEMA_VALIDATION_FAILED,
+                "Use the first eight characters of the case ID.",
+                {"field": "case_ref"},
+            )
+        stmt = stmt.where(cast(Case.id, String).like(f"{case_ref.lower()}%"))
     if cursor:
         ts, cid = _decode_cursor(cursor)
         stmt = stmt.where(tuple_(Case.created_at, Case.id) < tuple_(literal(ts), literal(cid)))

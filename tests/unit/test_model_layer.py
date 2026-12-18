@@ -10,12 +10,40 @@ import httpx
 import pytest
 
 from finagent.agents.contracts import AgentOutputModel, Limitations
-from finagent.agents.providers import AzureOpenAIProvider, ProviderError, ProviderRequest
+from finagent.agents.providers import AzureOpenAIProvider, ProviderError, ProviderRequest, _document
 from finagent.agents.registry import CAPABILITIES, registry_view, require_enabled
 from finagent.agents.validation import ValidationContext, boundary_violations, numbers, validate_output
 from finagent.domain.aml_calculations import Threshold, compute
 
 REQ = ProviderRequest("AG-AML", "m", "sys", "{}", {}, 5.0, 100)
+
+
+def test_document_findings_keep_distinct_evidence_and_kyc_selection() -> None:
+    docs = [
+        {
+            "document_type": "PROOF_OF_ADDRESS",
+            "evidence_ref": f"ev:{ref}",
+            "kyc_selection": selection,
+            "fields": [
+                {
+                    "field_key": "issue_date",
+                    "value_state": "PRESENT",
+                    "value": value,
+                    "validation_status": "VALID",
+                    "page": 1,
+                }
+            ],
+        }
+        for ref, selection, value in [
+            ("11111111-1111-4111-8111-111111111111", "not selected for KYC checklist", "2026-08-02"),
+            ("22222222-2222-4222-8222-222222222222", "selected for KYC checklist", "2026-12-07"),
+        ]
+    ]
+    findings = _document({"facts": {"documents": docs}})["findings"]
+    assert len({finding["claim_id"] for finding in findings}) == 2
+    assert "not selected for KYC checklist" in findings[0]["claim"]
+    assert "selected for KYC checklist" in findings[1]["claim"]
+    assert findings[0]["evidence_refs"] != findings[1]["evidence_refs"]
 
 
 def provider(handler):  # type: ignore[no-untyped-def]

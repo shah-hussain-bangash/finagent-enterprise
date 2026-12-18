@@ -20,8 +20,14 @@ by this change, and the complete AER-030 requirement remains unfinished.
 - Family/customer/story overlap across splits is rejected, including historical
   or retired registrations. Case-only label changes do not evade this check.
 - Exact input reuse across splits is rejected even when scenario/transaction IDs,
-  expected labels or family labels are changed. This does not detect every
-  semantic near duplicate. Lineage declarations still require independent review.
+  expected labels or family labels are changed. For currently registered datasets,
+  identical nonempty transaction sets are also checked independent of IDs, order,
+  capability or window metadata, while preserving duplicate counts. This does not
+  detect overlapping subsets or equivalent values written in different formats.
+  Historical registrations retain their original
+  exact-input hashes; they cannot be retrospectively checked for reordered transactions
+  without their original contents. These checks do not detect every semantic near
+  duplicate. Lineage declarations still require independent review.
 - Current contents must match their registered version and history. Development
   or validation changes require a new version and appended history.
 - Locked release datasets cannot be rewritten under the same dataset name.

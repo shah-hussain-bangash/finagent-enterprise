@@ -26,8 +26,7 @@ def build_document_scanner(settings: Settings) -> MalwareScanner:
 def build_ocr_provider(settings: Settings) -> OcrPort:
     """Build the configured OCR adapter.
 
-    `none` is intentionally the only accepted backend until a concrete
-    provider is implemented and approved.
+    The default is disabled; the optional Tesseract adapter is local/test only.
     """
 
     return build_ocr_adapter(settings.ocr_backend)

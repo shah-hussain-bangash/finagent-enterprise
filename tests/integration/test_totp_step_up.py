@@ -328,6 +328,54 @@ def test_owner_enrollment_checks_possession_but_does_not_elevate(
         totp_console.main()
 
 
+def test_owner_revocation_and_reenrollment_invalidates_old_grant(mfa_client, enrolled, db_url, monkeypatch):
+    from finagent.security.authentication import totp_console
+
+    headers = login(mfa_client, enrolled[0])
+    assert step(mfa_client, headers).status_code == 200
+    monkeypatch.setenv("FINAGENT_MIGRATION_DATABASE_URL", db_url)
+    monkeypatch.setattr(totp_console, "get_settings", lambda: mfa_client.app.state.settings)
+    answers = iter([str(enrolled[3]), "Exposed synthetic setup key", "REVOKE"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    totp_console.main("revoke")
+    assert mfa_client.get("/api/v1/auth/session", headers=headers).json()["mfa_satisfied"] is False
+    with transaction(session_factory(db_url)) as session:
+        factor = session.get(TotpFactor, enrolled[2])
+        assert not factor.enabled and factor.version == 2
+        assert verify_chain(session, enrolled[4])
+    monkeypatch.setattr("builtins.input", lambda prompt: str(enrolled[3]))
+    new_secret = b"new-synthetic-secret!"
+    monkeypatch.setattr(
+        totp_console.secrets, "token_bytes", lambda size: new_secret if size == 20 else b"N" * size
+    )
+    monkeypatch.setattr(
+        totp_console.getpass,
+        "getpass",
+        lambda prompt: totp.otp(new_secret, int(datetime.now(UTC).timestamp()) // 30),
+    )
+    totp_console.main()
+    with transaction(session_factory(db_url)) as session:
+        factor = session.get(TotpFactor, enrolled[2])
+        assert factor.enabled and factor.version == 3
+        assert totp.unseal(mfa_client.app.state.settings, factor) == new_secret
+    assert mfa_client.get("/api/v1/auth/session", headers=headers).json()["mfa_satisfied"] is False
+
+
+def test_owner_revocation_rejects_real_tenant(mfa_client, enrolled, db_url, monkeypatch):
+    from finagent.security.authentication import totp_console
+
+    with transaction(session_factory(db_url)) as session:
+        session.get(Tenant, enrolled[4]).is_synthetic = False
+    monkeypatch.setenv("FINAGENT_MIGRATION_DATABASE_URL", db_url)
+    monkeypatch.setattr(totp_console, "get_settings", lambda: mfa_client.app.state.settings)
+    answers = iter([str(enrolled[3]), "Exposed synthetic setup key", "REVOKE"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    with pytest.raises(SystemExit, match="Synthetic human account required"):
+        totp_console.main("revoke")
+    with transaction(session_factory(db_url)) as session:
+        assert session.get(TotpFactor, enrolled[2]).enabled
+
+
 def test_invalid_enrollment_code_saves_no_factor(mfa_client, enrolled, db_url, monkeypatch, capsys):  # type: ignore[no-untyped-def]
     from finagent.security.authentication import totp_console
 

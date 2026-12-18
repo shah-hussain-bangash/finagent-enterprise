@@ -135,6 +135,12 @@ def retention_evaluate(ctx: Principal, factory: Factory) -> dict[str, Any]:
         return retention.evaluate(s, ctx)
 
 
+@governance.post("/admin/retention/evaluate/case-notes", tags=["admin"])
+def retention_evaluate_case_notes(ctx: Principal, factory: Factory) -> dict[str, Any]:
+    with transaction(factory) as session:
+        return retention.evaluate_case_notes(session, ctx)
+
+
 @governance.post("/admin/retention/execute", tags=["admin"])
 def retention_execute(
     request: Request,

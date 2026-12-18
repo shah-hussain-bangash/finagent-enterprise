@@ -10,6 +10,7 @@ import { loadComponent } from "./load-component.mjs";
 const require = createRequire(import.meta.url);
 function loadPage(data) {
   const mocks = {
+    "@/components/EvidenceReference": { EvidenceReference: ({ reference }) => reference },
     "next/link": { __esModule: true, default: ({ href, children }) => React.createElement("a", { href }, children) },
     "@/app/actions": { decide() {} },
     "@/components/StatusBadge": { FindingTag: () => null },
@@ -40,4 +41,11 @@ test("shows snapshot conflicts and report limitations before offering a decision
   assert.ok(html.includes("Open conflicts recorded in this snapshot: 2"));
   assert.ok(html.includes("Source is stale"));
   assert.ok(html.includes("Record decision"));
+});
+test("explains removed evidence and links to the current case evidence", async () => {
+  const html = await render({ status: "INVALIDATED", evidence_drift: ["REMOVED:SANCTIONS_SUMMARY"] });
+  assert.ok(html.includes("SANCTIONS_SUMMARY: no longer in current evidence"));
+  assert.ok(html.includes("This submission has been invalidated."));
+  assert.ok(html.includes('href="/cases/case-1/evidence#current-evidence"'));
+  assert.ok(!html.includes("will be refused"));
 });
