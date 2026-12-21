@@ -1,4 +1,4 @@
-"""Evaluation runner (AER-029..035; prompt §29; AI-D04 thresholds PROPOSED, not approved).
+"""Evaluation runner (AER-029..035; prompt Â§29; AI-D04 thresholds PROPOSED, not approved).
 
 Evaluates the CURRENT configuration (registry, prompts, provider, validators, calculations, retrieval)
 on a versioned SYNTHETIC dataset. Capability scenarios go through the real model gateway and the real
@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import date, datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -44,7 +43,7 @@ from finagent.evaluation.dataset_control import (
     capability_expectation_errors,
     read_dataset,
 )
-from finagent.evaluation.reporting import build_report, metric_summary
+from finagent.evaluation.reporting import build_report, metric_meets_threshold, metric_summary
 from finagent.security.authorization.policy import Permission, PrincipalContext
 from finagent.services.audit_service import writer as audit
 from finagent.services.governance_service.config import current_configuration
@@ -357,17 +356,16 @@ def run(
         result["expects_calculations"] = scenario_type == "capability" and "calc_values" in scenario.get(
             "expect", {}
         )
-    values = {name: metric_summary(results, name)["value"] for name in THRESHOLDS["metrics"]}
     metrics: dict[str, Any] = {}
     for name, threshold in THRESHOLDS["metrics"].items():
-        value = values.get(name)
+        summary = metric_summary(results, name)
         metrics[name] = {
-            "value": value,
+            "value": summary["value"],
             "threshold": threshold,
             "threshold_status": THRESHOLDS["status"],
-            "passed": None if value is None else Decimal(str(value)) >= Decimal(str(threshold)),
+            "passed": metric_meets_threshold(summary, threshold),
         }
-        metrics[name].update(metric_summary(results, name))
+        metrics[name].update(summary)
     gate = (
         "INCOMPLETE"
         if any(m["passed"] is None for m in metrics.values())

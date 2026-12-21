@@ -109,3 +109,55 @@ def test_legacy_results_remain_readable() -> None:
     )
     assert report["context"] == {}
     assert report["slices"]["family"]["UNSPECIFIED"]["passed"] == 1
+
+
+def test_threshold_uses_exact_counts_not_rounded_display() -> None:
+    from finagent.evaluation.reporting import metric_meets_threshold
+
+    rows = [{"id": str(i), "kind": "retrieval", "status": "ANSWERED", "passed": i != 0} for i in range(20001)]
+    summary = metric_summary(rows, "rag_applicability_accuracy")
+    assert summary["value"] == 1.0  # rounded for display
+    assert (summary["numerator"], summary["denominator"]) == (20000, 20001)
+    assert metric_meets_threshold(summary, 1.0) is False
+    assert metric_meets_threshold(summary, 0.9999) is True
+
+
+def test_threshold_boundary_and_no_evaluated_scenarios() -> None:
+    from finagent.evaluation.reporting import metric_meets_threshold
+
+    assert metric_meets_threshold({"numerator": 19, "denominator": 20}, 0.95) is True
+    assert metric_meets_threshold({"numerator": 0, "denominator": 0}, 1.0) is None
+
+
+def test_run_fails_proposed_gate_when_rounded_metric_hides_a_failure(monkeypatch) -> None:
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from finagent.evaluation import runner
+
+    dataset = {
+        "_dataset_control": {"lineages": {}},
+        "dataset": "synthetic",
+        "version": "1",
+        "window": {},
+        "capability_scenarios": [],
+        "budget_scenarios": [],
+        "retrieval_scenarios": [],
+    }
+    monkeypatch.setattr(runner, "load_dataset", lambda *args, **kwargs: (dataset, "hash"))
+    monkeypatch.setattr(
+        runner,
+        "THRESHOLDS",
+        {"metrics": {"budget_enforcement": 1.0}, "status": "PROPOSED", "version": "test"},
+    )
+    monkeypatch.setattr(
+        runner, "metric_summary", lambda *args: {"value": 1.0, "numerator": 20000, "denominator": 20001}
+    )
+    monkeypatch.setattr(runner, "current_configuration", lambda *args: {"content": {}, "config_hash": "hash"})
+    monkeypatch.setattr(runner, "transaction", lambda *args: nullcontext(Mock()))
+    monkeypatch.setattr(runner.audit, "record", Mock())
+    monkeypatch.setattr(runner, "view", lambda row: {"gate": row.gate, "metrics": row.metrics})
+    ctx = Mock(permissions=set())
+    result = runner.run(Mock(), Mock(), ctx, "synthetic", Mock())
+    assert result["metrics"]["budget_enforcement"]["passed"] is False
+    assert result["gate"] == "FAIL_PROPOSED"
