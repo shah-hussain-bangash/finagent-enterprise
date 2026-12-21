@@ -13,6 +13,7 @@ import re
 import time
 from collections.abc import Callable
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -113,7 +114,7 @@ class ConnectorHttpClient:
         if error is not None:
             raise error
         try:
-            body = response.json()
+            body = response.json(parse_float=Decimal)
         except ValueError as exc:
             raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source) from exc
         if not isinstance(body, dict) or body.get("schema_version") not in self._versions:
