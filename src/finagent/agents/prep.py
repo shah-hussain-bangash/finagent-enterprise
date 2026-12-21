@@ -376,17 +376,20 @@ def prepare(
     txn = _first(items, "TRANSACTIONS", subject)
     profile = _first(items, "CUSTOMER_PROFILE", subject)
     threshold = threshold_of(settings)
-    calcs = compute(
-        list(evidence_content(txn).get("items", [])) if txn else [],
-        threshold=threshold,
-        window_start=alert.window_start,
-        window_end=alert.window_end,
-        expected_turnover=(
-            evidence_content(profile).get("profile", {}).get("expected_monthly_turnover") if profile else None
-        ),
-    )
     if txn is None:
-        calcs.disclosures.append("No transaction evidence in the snapshot: totals are not computed.")
+        calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
+    else:
+        calcs = compute(
+            list(evidence_content(txn).get("items", [])),
+            threshold=threshold,
+            window_start=alert.window_start,
+            window_end=alert.window_end,
+            expected_turnover=(
+                evidence_content(profile).get("profile", {}).get("expected_monthly_turnover")
+                if profile
+                else None
+            ),
+        )
     facts = CaseFacts(tenant_id, case, alert, snapshot, items, calcs)
     conflicts = list(
         session.scalars(
