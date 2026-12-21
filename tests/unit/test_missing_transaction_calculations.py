@@ -9,6 +9,7 @@ from finagent.agents import prep
 def _prepare_with_transaction_items(monkeypatch, items, payload=None):
     alert = SimpleNamespace(
         subject_refs=["synthetic-customer"],
+        alert_type="TM_STRUCTURING",
         window_start=datetime(2026, 9, 15, tzinfo=UTC),
         window_end=datetime(2026, 10, 15, tzinfo=UTC),
     )
@@ -84,3 +85,10 @@ def test_agent_input_receives_runtime_gap_without_changing_snapshot(monkeypatch)
     assert any(gap["code"] == "SOURCE_INCOMPLETE" for gap in agent_input.evidence.known_gaps)
     assert facts.snapshot.completeness_status == "COMPLETE"
     assert facts.snapshot.gaps == []
+
+
+def test_non_object_transaction_entry_has_no_zero_calculations(monkeypatch):
+    item = SimpleNamespace(source_type="TRANSACTIONS", source_ref="synthetic-customer")
+    facts = _prepare_with_transaction_items(monkeypatch, [item], payload={"items": [None]})
+    assert facts.calcs.values == {}
+    assert facts.blocking

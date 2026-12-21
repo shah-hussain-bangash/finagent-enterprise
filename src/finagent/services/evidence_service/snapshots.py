@@ -73,6 +73,23 @@ def _gap(code: str, severity: str, source_type: str, source_ref: str | None, det
     }
 
 
+def required_source_content_available(source: str, content: dict[str, Any]) -> bool:
+    """Check the expected outer shape, not the authenticity of source data."""
+    shapes = {
+        "CUSTOMER_PROFILE": ("profile", dict),
+        "TRANSACTIONS": ("items", list),
+        "KYC_DOCUMENT_LIST": ("documents", list),
+        "SANCTIONS_SUMMARY": ("summary", dict),
+    }
+    shape = shapes.get(source)
+    if shape is None:
+        return True
+    value = content.get(shape[0])
+    if not isinstance(value, shape[1]):
+        return False
+    return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
+
+
 def compute_gaps(
     alert: Alert, items: list[EvidenceItem], now: datetime, max_age: timedelta
 ) -> list[dict[str, Any]]:
@@ -88,11 +105,11 @@ def compute_gaps(
                 )
                 continue
             content = evidence_content(item)
-            unavailable_transactions = source == "TRANSACTIONS" and not isinstance(content.get("items"), list)
-            if item.completeness == "INCOMPLETE" or unavailable_transactions:
+            unavailable_content = not required_source_content_available(source, content)
+            if item.completeness == "INCOMPLETE" or unavailable_content:
                 reasons = ",".join(content.get("completeness", {}).get("reasons", [])) or "unspecified"
-                if unavailable_transactions:
-                    reasons = f"{reasons},transaction_items_unavailable"
+                if unavailable_content:
+                    reasons = f"{reasons},source_content_unavailable"
                 gaps.append(
                     _gap("SOURCE_INCOMPLETE", BLOCKING, source, subject, f"incomplete retrieval: {reasons}")
                 )
@@ -113,12 +130,16 @@ def compute_gaps(
             if item.freshness == "STALE" or (item.as_of is not None and now - item.as_of > max_age):
                 gaps.append(_gap("SOURCE_STALE", REVIEW, source, subject, "source data older than threshold"))
         kyc = by_key.get(("KYC_DOCUMENT_LIST", subject))
-        for doc in evidence_content(kyc).get("documents", []) if kyc else []:
+        kyc_documents = evidence_content(kyc).get("documents") if kyc else None
+        for doc in kyc_documents if isinstance(kyc_documents, list) else []:
+            if not isinstance(doc, dict):
+                continue
             if doc.get("status") not in ("VERIFIED", "CURRENT"):
                 detail = f"{doc.get('document_type')} status {doc.get('status')}"
                 gaps.append(_gap("KYC_DOCUMENT_NOT_CURRENT", REVIEW, "KYC_DOCUMENT_LIST", subject, detail))
         sanctions = by_key.get(("SANCTIONS_SUMMARY", subject))
-        status = (evidence_content(sanctions).get("summary", {}) if sanctions else {}).get("screening_status")
+        summary = evidence_content(sanctions).get("summary") if sanctions else None
+        status = summary.get("screening_status") if isinstance(summary, dict) else None
         if status in ("POTENTIAL_MATCH_PENDING_REVIEW", "NOT_SCREENED"):
             gaps.append(
                 _gap(
@@ -191,7 +212,8 @@ def detect_conflicts(
         )
         if profile is None:
             continue
-        values = evidence_content(profile).get("profile", {})
+        values = evidence_content(profile).get("profile")
+        values = values if isinstance(values, dict) else {}
         for f in evidence_content(doc).get("fields", []):
             key = f.get("field_key")
             if key not in COMPARED_FIELDS or f.get("value_state") != "PRESENT" or values.get(key) is None:

@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
@@ -20,7 +20,11 @@ from finagent.core.config import Settings
 from finagent.database.models import Alert, Case, EvidenceConflict, EvidenceItem, EvidenceSnapshot
 from finagent.domain.aml_calculations import CalcSet, Threshold, compute
 from finagent.services.evidence_service.items import evidence_content
-from finagent.services.evidence_service.snapshots import snapshot_items
+from finagent.services.evidence_service.snapshots import (
+    required_source_content_available,
+    requirement_for,
+    snapshot_items,
+)
 
 CHECKLIST_VERSION = "kyc-checklist-0.1-SYNTHETIC"
 KYC_SELECTION_VERSION = "kyc-document-selection-0.1-SYNTHETIC"
@@ -202,11 +206,12 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
             for kind, doc in (("PASSPORT", passport), ("PROOF_OF_ADDRESS", poa))
         ],
     }
+    kyc_documents = evidence_content(kyc_list).get("documents") if kyc_list else None
     source_poa = next(
         (
             d
-            for d in (evidence_content(kyc_list).get("documents", []) if kyc_list else [])
-            if d.get("document_type") == "PROOF_OF_ADDRESS"
+            for d in (kyc_documents if isinstance(kyc_documents, list) else [])
+            if isinstance(d, dict) and d.get("document_type") == "PROOF_OF_ADDRESS"
         ),
         None,
     )
@@ -267,7 +272,8 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
         )
     else:
         add("IDENTITY_DATA_CONSISTENCY", "UNVERIFIED", "not enough sources to compare", [])
-    p = evidence_content(profile).get("profile", {}) if profile else {}
+    p = evidence_content(profile).get("profile") if profile else None
+    p = p if isinstance(p, dict) else {}
     last = _parse_date(p.get("kyc_last_review"))
     if profile is None:
         add("KYC_REVIEW_CURRENT", "MISSING", "customer profile not retrieved", [])
@@ -286,7 +292,8 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
             [facts.ref(profile)],
         )
     sanctions = _first(items, "SANCTIONS_SUMMARY", subject)
-    s_status = (evidence_content(sanctions).get("summary", {}) if sanctions else {}).get("screening_status")
+    summary = evidence_content(sanctions).get("summary") if sanctions else None
+    s_status = summary.get("screening_status") if isinstance(summary, dict) else None
     if sanctions is None:
         add("SANCTIONS_SCREENING", "MISSING", "screening summary not retrieved", [])
     elif s_status == "NO_MATCH":
@@ -385,42 +392,46 @@ def prepare(
     txn = _first(items, "TRANSACTIONS", subject)
     profile = _first(items, "CUSTOMER_PROFILE", subject)
     threshold = threshold_of(settings)
+    profile_data = evidence_content(profile).get("profile") if profile else None
     txn_items = evidence_content(txn).get("items") if txn is not None else None
     if txn is None:
         calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
-    elif not isinstance(txn_items, list):
+    elif not required_source_content_available("TRANSACTIONS", evidence_content(txn)):
         calcs = CalcSet(disclosures=["Transaction evidence content is unavailable: totals are not computed."])
     else:
         calcs = compute(
-            txn_items,
+            cast(list[dict[str, Any]], txn_items),
             threshold=threshold,
             window_start=alert.window_start,
             window_end=alert.window_end,
-            expected_turnover=(
-                evidence_content(profile).get("profile", {}).get("expected_monthly_turnover")
-                if profile
-                else None
-            ),
+            expected_turnover=profile_data.get("expected_monthly_turnover")
+            if isinstance(profile_data, dict)
+            else None,
         )
     facts = CaseFacts(tenant_id, case, alert, snapshot, items, calcs)
-    if (
-        txn is not None
-        and not isinstance(txn_items, list)
-        and not any(
+    required_sources = requirement_for(alert.alert_type).sources
+    for item in items:
+        if item.source_type not in required_sources or (
+            alert.subject_refs and item.source_ref not in alert.subject_refs
+        ):
+            continue
+        if required_source_content_available(item.source_type, evidence_content(item)):
+            continue
+        if any(
             g.get("code") == "SOURCE_INCOMPLETE"
-            and g.get("source_type") == "TRANSACTIONS"
-            and g.get("source_ref") == txn.source_ref
+            and g.get("source_type") == item.source_type
+            and g.get("source_ref") == item.source_ref
             and g.get("severity") == "BLOCKING"
             for g in snapshot.gaps
-        )
-    ):
+        ):
+            continue
         facts.runtime_gaps.append(
             {
                 "code": "SOURCE_INCOMPLETE",
                 "severity": "BLOCKING",
-                "source_type": "TRANSACTIONS",
-                "source_ref": txn.source_ref,
-                "detail": "transaction evidence content is unavailable",
+                "source_type": item.source_type,
+                "source_ref": item.source_ref,
+                "detail": f"{item.source_type} evidence content is unavailable",
             }
         )
     conflicts = list(
@@ -433,7 +444,7 @@ def prepare(
         )
     )
     facts.checklist = _checklist(facts, conflicts, datetime.now(UTC).date())
-    facts.indicators = _indicators(calcs, threshold, settings) if isinstance(txn_items, list) else []
+    facts.indicators = _indicators(calcs, threshold, settings) if txn is not None and calcs.values else []
     facts.documents = [
         {
             "evidence_ref": facts.ref(d),
@@ -487,7 +498,8 @@ def minimized_facts(
     if capability_id == "AG-AML":
         subject = facts.alert.subject_refs[0] if facts.alert.subject_refs else None
         profile = _first(facts.items, "CUSTOMER_PROFILE", subject)
-        p = evidence_content(profile).get("profile", {}) if profile else {}
+        p = evidence_content(profile).get("profile") if profile else None
+        p = p if isinstance(p, dict) else {}
         return {
             "calculations": facts.calcs.as_dict(),
             "indicators": facts.indicators,
