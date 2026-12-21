@@ -47,3 +47,33 @@ def test_json_integer_and_string_values_keep_their_types() -> None:
     assert result["count"] == 3 and isinstance(result["count"], int)
     assert result["label"] == "1.20"
     http.close()
+
+
+def test_json_expected_turnover_is_exact_through_profile_and_calculation() -> None:
+    from finagent.integrations.sources import CustomerKycConnector
+
+    body = b"""{"schema_version":"1.0","as_of":"2026-09-15T00:00:00Z","customer":{
+      "customer_ref":"customer-a","source_system":"synthetic","full_name":"Synthetic Person",
+      "date_of_birth":null,"nationality":null,"residence_country":null,"occupation":null,
+      "customer_type":"PERSON","onboarding_date":null,"kyc_status":"CURRENT","kyc_last_review":null,
+      "expected_monthly_turnover":{"amount":0.123456789012345678,"currency":"USD"},
+      "tax_residency":{"state":"UNKNOWN"},"classification":"CONFIDENTIAL"}}"""
+    with httpx.Client(
+        base_url="http://synthetic.test",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body)),
+    ) as http:
+        client = ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
+        profile, _ = CustomerKycConnector(client, timedelta(days=1)).profile("customer-a")
+        assert profile.expected_monthly_turnover is not None
+        assert profile.expected_monthly_turnover.amount == Decimal("0.123456789012345678")
+        expected = profile.model_dump(mode="json")["expected_monthly_turnover"]
+        assert expected["amount"] == "0.123456789012345678"
+        start = datetime(2026, 9, 15, tzinfo=UTC)
+        result = compute(
+            [],
+            threshold=Threshold(Decimal("100"), "USD", Decimal("10")),
+            window_start=start,
+            window_end=start + timedelta(days=1),
+            expected_turnover=expected,
+        )
+        assert result.values["expected_monthly_turnover_USD"].value == "0.123456789012345678"
