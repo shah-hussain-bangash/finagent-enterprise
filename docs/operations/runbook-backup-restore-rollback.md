@@ -65,6 +65,12 @@ against the authoritative current system. Document-content retention execution i
 of the execution setting; evidence-payload execution is disabled by default. Case-note deletion is not implemented. Restoring a database
 does not automatically reconcile deleted blob bytes, content in backups, or later legal holds.
 
+### Additional synthetic Compose evidence
+
+At candidate revision `7b2ff1b854681c8ea4389472e16d57e2b9753a33`, a disposable local PostgreSQL 16 Compose rehearsal ran the unmodified helper. It restored synthetic report links, document metadata and an audit chain; a separately copied encrypted blob matched the restored metadata. The document service, called directly with a synthetic reviewer context, returned the restored bytes and rejected a digest mismatch. Existing targets, truncated archives and a deliberately altered audit chain were rejected. The disposable project was removed.
+
+A hold and a synthetic deletion made after capture were absent from the earlier restore. In a separate disposable restore, known synthetic events were manually simulated in deletion-then-hold order; an old download link was denied. These direct database and blob operations were not atomic and are not an approved deletion or replay procedure. The experiment did not recover authoritative events, verify independent key custody, exercise real sign-in or prove writer quiescence under production workloads. It used the same Windows account and the existing local Docker bridge; Azure remains unverified.
+
 ## Document retention recovery limitation
 
 The legacy document-content execution code deletes external blobs before its database transaction commits.
