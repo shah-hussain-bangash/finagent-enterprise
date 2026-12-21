@@ -36,6 +36,10 @@ _PARAM = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _TEMPLATE_FIELD = re.compile(r"\{([a-z_]+)\}")
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("nonstandard JSON numeric constant")
+
+
 def _classify(response: httpx.Response, source: str) -> ConnectorError | None:
     code = response.status_code
     if 200 <= code < 300:
@@ -114,7 +118,7 @@ class ConnectorHttpClient:
         if error is not None:
             raise error
         try:
-            body = response.json(parse_float=Decimal)
+            body = response.json(parse_float=Decimal, parse_constant=_reject_json_constant)
         except ValueError as exc:
             raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source) from exc
         if not isinstance(body, dict) or body.get("schema_version") not in self._versions:
