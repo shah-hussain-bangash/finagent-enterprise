@@ -715,3 +715,61 @@ def test_checkpoints_are_encrypted_tenant_bound_and_scope_checked(make_worker, d
         lease=None,
     )
     assert other_tenant.get_tuple({"configurable": {"thread_id": str(rid), "checkpoint_ns": ""}}) is None
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+def test_pending_notification_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    from finagent.integrations.http_client import ConnectorHttpClient
+    from finagent.integrations.sources import HttpNotificationAdapter
+    from finagent.services.workflow_service.external_ops import (
+        OperationSpec,
+        OutcomeUncertainError,
+        ProbeResult,
+        execute_once,
+    )
+
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        return httpx.Response(
+            202 if request.method == "POST" else 200,
+            json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "PENDING"},
+        )
+
+    http = httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond))
+    adapter = HttpNotificationAdapter(
+        ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
+    )
+    tenant_id = tenant_of(db_url, run["run_id"])
+
+    class Effect:
+        target_system = "synthetic-notifications"
+
+        def apply(self, key: str) -> None:
+            adapter.send(Notification(tenant_id, key, "ANALYST", "synthetic", "case"))
+
+        def probe(self, key: str) -> ProbeResult:
+            status = adapter.status(tenant_id, key)
+            return ProbeResult.APPLIED if status is DeliveryStatus.DELIVERED else ProbeResult.UNKNOWN
+
+    spec = OperationSpec(
+        tenant_id=tenant_id,
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_PENDING_NOTIFICATION",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    factory = session_factory(db_url)
+    for _ in range(2):
+        with pytest.raises(OutcomeUncertainError):
+            execute_once(factory, spec, Effect())
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "OUTCOME_UNCERTAIN" and operation.attempts == 1
+    assert calls == ["POST", "GET", "GET"]
+    http.close()

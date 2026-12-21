@@ -458,9 +458,18 @@ class HttpNotificationAdapter:
                     "resource_ref": notification.resource_ref,
                 },
                 idempotency_key=notification.idempotency_key,
+                retry=False,  # an ambiguous send must be probed, not blindly replayed
+                require_complete=True,
             )
         except ConnectorError as exc:
-            raise NotificationError(exc.kind.value, transient=exc.transient) from exc
+            if exc.transient or exc.kind in {ErrorKind.INVALID_RESPONSE, ErrorKind.SCHEMA_UNSUPPORTED}:
+                if (
+                    self.status(notification.tenant_id, notification.idempotency_key)
+                    is DeliveryStatus.DELIVERED
+                ):
+                    return
+                raise NotificationError("DELIVERY_UNCONFIRMED", transient=True) from exc
+            raise NotificationError(exc.kind.value, transient=False) from exc
 
     def status(self, tenant_id: uuid.UUID, idempotency_key: str) -> DeliveryStatus:
         """The client is already bound to one tenant's credential; tenant_id is for the port."""
