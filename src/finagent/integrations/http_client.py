@@ -8,6 +8,7 @@ timezone-aware `as_of`; anything else is rejected rather than silently misparsed
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import time
@@ -34,6 +35,7 @@ log = logging.getLogger("finagent.connectors")
 
 _PARAM = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _TEMPLATE_FIELD = re.compile(r"\{([a-z_]+)\}")
+_MAX_JSON_RESPONSE_BYTES = 8 * 1024 * 1024
 
 
 def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -80,6 +82,7 @@ class ConnectorHttpClient:
         api_key: str,
         *,
         timeout_s: float = 5.0,
+        max_json_bytes: int = _MAX_JSON_RESPONSE_BYTES,
         policy: RetryPolicy | None = None,
         breaker: CircuitBreaker | None = None,
         rate_per_minute: int = 1200,
@@ -87,7 +90,10 @@ class ConnectorHttpClient:
         http: httpx.Client | None = None,
         observe: Callable[[ConnectorSample], None] | None = None,
     ) -> None:
+        if isinstance(max_json_bytes, bool) or not isinstance(max_json_bytes, int) or max_json_bytes < 1:
+            raise ValueError("max_json_bytes must be a positive integer")
         self.source = source
+        self._max_json_bytes = max_json_bytes
         self._observe = observe
         self._key, self._versions = api_key, supported_versions
         self._policy, self.breaker = policy or RetryPolicy(), breaker or CircuitBreaker()
@@ -117,17 +123,34 @@ class ConnectorHttpClient:
             "Accept": "application/json",
             **kwargs.pop("headers", {}),
         }
+        headers["Accept-Encoding"] = "identity"
         try:
-            response = self._http.request(method, path, headers=headers, **kwargs)
+            with self._http.stream(method, path, headers=headers, **kwargs) as response:
+                encoded = response.headers.get("content-encoding", "identity").strip().lower() != "identity"
+                if response.status_code == 403:
+                    if encoded:
+                        raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                    prefix = next(response.iter_bytes(chunk_size=800), b"")
+                    message = prefix.decode(response.encoding or "utf-8", errors="replace")[:200]
+                    kind = ErrorKind.REVOKED if "CONSENT_REVOKED" in message else ErrorKind.FORBIDDEN
+                    raise ConnectorError(kind, self.source)
+                error = _classify(response, self.source)
+                if error is not None:
+                    raise error
+                if encoded:
+                    raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                data = bytearray()
+                for chunk in response.iter_bytes():
+                    if len(chunk) > self._max_json_bytes - len(data):
+                        raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
+                    data += chunk
         except httpx.TimeoutException as exc:
             raise ConnectorError(ErrorKind.TIMEOUT, self.source) from exc
         except httpx.TransportError as exc:
             raise ConnectorError(ErrorKind.UNAVAILABLE, self.source) from exc
-        error = _classify(response, self.source)
-        if error is not None:
-            raise error
         try:
-            body = response.json(
+            body = json.loads(
+                data,
                 parse_float=Decimal,
                 parse_constant=_reject_json_constant,
                 object_pairs_hook=_unique_json_object,

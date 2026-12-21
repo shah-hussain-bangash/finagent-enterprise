@@ -242,3 +242,10 @@ def test_bank_notification_router_uses_each_tenants_own_connector(connectors, ba
     assert (
         router.status(B, "run:x:notify-started") is DeliveryStatus.NOT_FOUND
     )  # tenant B's bank never saw it
+
+
+def test_configured_json_limit_reaches_connector_factory(connectors) -> None:  # type: ignore[no-untyped-def]
+    factory = connectors(connector_json_max_bytes=1024)
+    with pytest.raises(ConnectorError) as exc:
+        factory.transactions(A).fetch_window("customer-test-001", W0, W1)
+    assert exc.value.kind is ErrorKind.INVALID_RESPONSE

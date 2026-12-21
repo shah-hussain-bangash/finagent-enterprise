@@ -19,3 +19,10 @@ completed and approved by the named data owner (DIR-004).
 Timeouts (5 s), retry classes (TIMEOUT / UNAVAILABLE / RATE_LIMITED only, max 3 attempts, jittered
 backoff), circuit breaker (5 failures, 30 s), and credential rotation (Key Vault) are configured in
 `Settings` and are PROPOSED values pending DATA-D05.
+
+For connector JSON responses, `FINAGENT_CONNECTOR_JSON_MAX_BYTES` sets the maximum response body
+(default 8 MiB, proposed; minimum 1024 bytes). The client requests identity encoding and rejects
+compressed success or 403 responses before reading them. Oversized or unsupported responses fail
+closed; a case-status write acknowledgment remains ambiguous and follows the existing reconciliation
+path. The limit is per response, not a total memory bound or a source-completeness guarantee. Source
+owners must verify response sizes, encoding and the limit before enabling a real connector.
