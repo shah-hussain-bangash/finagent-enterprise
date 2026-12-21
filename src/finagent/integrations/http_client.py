@@ -137,6 +137,8 @@ class ConnectorHttpClient:
                 error = _classify(response, self.source)
                 if error is not None:
                     raise error
+                if response.status_code == 206 or "content-range" in response.headers:
+                    raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                 if encoded:
                     raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                 data = bytearray()
