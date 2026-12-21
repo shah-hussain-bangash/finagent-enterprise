@@ -39,7 +39,11 @@ from finagent.database.models import EvaluationRun
 from finagent.database.session import transaction
 from finagent.domain.aml_calculations import RULE_VERSION, compute
 from finagent.domain.fingerprint import fingerprint
-from finagent.evaluation.dataset_control import DatasetControlError, read_dataset
+from finagent.evaluation.dataset_control import (
+    DatasetControlError,
+    capability_expectation_errors,
+    read_dataset,
+)
 from finagent.evaluation.reporting import build_report, metric_summary
 from finagent.security.authorization.policy import Permission, PrincipalContext
 from finagent.services.audit_service import writer as audit
@@ -159,6 +163,11 @@ def _capability(
     scn: dict[str, Any],
     window: dict[str, str],
 ) -> dict[str, Any]:
+    errors = capability_expectation_errors(scn.get("expect"))
+    if errors:
+        raise AppError(
+            ErrorCode.SEMANTIC_VALIDATION_FAILED, "Invalid capability expectations.", {"field": "expect"}
+        )
     scripted = scn.get("script", ["ok"]) != ["ok"]
     if live is not None and scripted:
         return {
@@ -308,6 +317,11 @@ def run(
 ) -> dict[str, Any]:
     data, dataset_hash = load_dataset(dataset, purpose=purpose)
     control = data["_dataset_control"]
+    for scenario in data["capability_scenarios"]:
+        if capability_expectation_errors(scenario.get("expect")):
+            raise AppError(
+                ErrorCode.SEMANTIC_VALIDATION_FAILED, "Invalid capability expectations.", {"field": "expect"}
+            )
     for group in ("capability_scenarios", "budget_scenarios", "retrieval_scenarios"):
         for scenario in data[group]:
             scenario["customer_lineage"] = control["lineages"][scenario["id"]]["customer"]

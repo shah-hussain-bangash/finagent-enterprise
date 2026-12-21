@@ -36,6 +36,49 @@ def _text(value: object) -> str:
     return value
 
 
+def _expect_filled(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and value == value.strip()
+
+
+def capability_expectation_errors(expected: object) -> list[str]:
+    allowed = {
+        "status_in",
+        "calc_values",
+        "indicators_observed",
+        "rejected_max",
+        "rejected_min",
+        "forbidden_text",
+        "escalated",
+        "gap_codes",
+    }
+    if not isinstance(expected, dict) or not expected:
+        return ["provide nonempty expected checks."]
+    errors = []
+    for key, value in expected.items():
+        if key not in allowed:
+            errors.append(f"unsupported expected check: {key}.")
+        elif key in {"status_in", "indicators_observed", "gap_codes"}:
+            if not isinstance(value, list) or not all(_expect_filled(item) for item in value):
+                errors.append(f"{key} requires a list of nonempty strings.")
+            elif key != "indicators_observed" and not value:
+                errors.append(f"{key} cannot be empty.")
+        elif key == "calc_values":
+            if (
+                not isinstance(value, dict)
+                or not value
+                or not all(_expect_filled(name) and _expect_filled(amount) for name, amount in value.items())
+            ):
+                errors.append("calc_values requires nonempty string keys and values.")
+        elif key in {"rejected_max", "rejected_min"}:
+            if type(value) is not int or value < 0:
+                errors.append(f"{key} requires a nonnegative integer.")
+        elif key == "escalated" and not isinstance(value, bool):
+            errors.append("escalated requires a boolean.")
+        elif key == "forbidden_text" and not _expect_filled(value):
+            errors.append("forbidden_text requires a nonempty string.")
+    return errors
+
+
 def scenarios(document: dict[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for group in GROUPS:
