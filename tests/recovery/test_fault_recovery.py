@@ -719,7 +719,7 @@ def test_checkpoints_are_encrypted_tenant_bound_and_scope_checked(make_worker, d
 
 
 @pytest.mark.req("FR-033", "NQ-020")
-@pytest.mark.parametrize("response_type", ["pending", "not_accepted", "wrong_key"])
+@pytest.mark.parametrize("response_type", ["pending", "success_pending", "not_accepted", "wrong_key"])
 def test_pending_notification_requires_reconciliation(db_url, run, response_type: str) -> None:  # type: ignore[no-untyped-def]
     import httpx
 
@@ -776,5 +776,7 @@ def test_pending_notification_requires_reconciliation(db_url, run, response_type
             select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
         )
         assert operation is not None and operation.status == "OUTCOME_UNCERTAIN" and operation.attempts == 1
-    assert calls == (["POST", "GET", "GET"] if response_type == "pending" else ["POST", "GET"])
+    assert calls == (
+        ["POST", "GET", "GET"] if response_type in {"pending", "success_pending"} else ["POST", "GET"]
+    )
     http.close()

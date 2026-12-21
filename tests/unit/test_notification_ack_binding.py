@@ -43,6 +43,10 @@ def test_conflicting_echoed_acknowledgment_key_stops_automatic_retry():
 
 @pytest.mark.parametrize("body", [envelope(), envelope(accepted=True, idempotency_key="requested-key")])
 def test_noncontradictory_acknowledgment_remains_supported(body):
-    client = make_client(body)
+    def respond(request):
+        return httpx.Response(200, json=body if request.method == "POST" else envelope(state="DELIVERED"))
+
+    http = httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond))
+    client = ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
     HttpNotificationAdapter(client).send(notification())
     client.close()

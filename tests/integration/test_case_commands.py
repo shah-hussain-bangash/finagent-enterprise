@@ -495,7 +495,8 @@ def test_permanent_notification_failure_gives_up_and_is_audited(client, token, d
 
 
 @pytest.mark.req("FR-011", "NQ-020")
-def test_pending_http_notification_does_not_mark_escalation_sent(client, token, db_url) -> None:
+@pytest.mark.parametrize("post_status", [200, 201, 202])
+def test_pending_http_notification_does_not_mark_escalation_sent(client, token, db_url, post_status) -> None:
     import httpx
 
     from finagent.integrations.http_client import ConnectorHttpClient
@@ -510,7 +511,7 @@ def test_pending_http_notification_does_not_mark_escalation_sent(client, token, 
     def respond(request: httpx.Request) -> httpx.Response:
         calls.append(request.method)
         return httpx.Response(
-            202 if request.method == "POST" else 200,
+            post_status if request.method == "POST" else 200,
             json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "PENDING"},
         )
 

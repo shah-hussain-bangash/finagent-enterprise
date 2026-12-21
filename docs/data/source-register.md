@@ -27,8 +27,8 @@ closed; a case-status write acknowledgment remains ambiguous and follows the exi
 path. The limit is per response, not a total memory bound or a source-completeness guarantee. Source
 owners must verify response sizes, encoding and the limit before enabling a real connector.
 
-For the synthetic notification adapter, an HTTP 202 or another ambiguous send result is probed by
-idempotency key. Only a `DELIVERED` probe confirms that send; otherwise the result is recorded as
+For the synthetic notification adapter, a successful or ambiguous send is probed by idempotency
+key. Only a `DELIVERED` probe confirms that send; otherwise the result is recorded as
 `DELIVERY_UNCONFIRMED`. The escalation retry queue may retry with the same key and eventually give up;
 this does not establish that the provider did not deliver later. A real provider's deduplication,
 status freshness, and pending-delivery behavior require owner verification before enablement.

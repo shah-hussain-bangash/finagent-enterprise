@@ -478,6 +478,8 @@ class HttpNotificationAdapter:
             raise NotificationError("INCONSISTENT_ACKNOWLEDGMENT", transient=False)
         if "accepted" in body and body["accepted"] is not True:
             raise NotificationError("DELIVERY_UNCONFIRMED", transient=True)
+        if self.status(notification.tenant_id, notification.idempotency_key) is not DeliveryStatus.DELIVERED:
+            raise NotificationError("DELIVERY_UNCONFIRMED", transient=True)
 
     def status(self, tenant_id: uuid.UUID, idempotency_key: str) -> DeliveryStatus:
         """The client is already bound to one tenant's credential; tenant_id is for the port."""
