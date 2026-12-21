@@ -203,6 +203,8 @@ def compute(
         "window",
     )
     if expected_turnover and expected_turnover.get("currency"):
+        if isinstance(expected_turnover["amount"], float):
+            raise TypeError("float amounts are forbidden; use Decimal or str")
         ccy = str(expected_turnover["currency"])
         expected = Decimal(str(expected_turnover["amount"]))
         out.add(
