@@ -307,7 +307,7 @@
 - id: connector-param-validation
   control: path parameters cannot traverse or change destination
   file: src/finagent/integrations/http_client.py
-  find: "            if not _PARAM.fullmatch(value):"
+  find: '            if value in (".", "..") or not _PARAM.fullmatch(value):'
   replace: "            if False:"
   tests: [tests/contract/test_connectors.py::test_parameters_cannot_change_path_host_or_traverse]
 
