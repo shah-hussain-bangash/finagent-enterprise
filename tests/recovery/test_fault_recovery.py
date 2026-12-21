@@ -159,7 +159,7 @@ def test_probe_failure_requires_reconciliation(db_url, run, phase: str) -> None:
 
 
 @pytest.mark.req("FR-033", "NQ-020")
-@pytest.mark.parametrize("response_type", ["malformed", "redirect"])
+@pytest.mark.parametrize("response_type", ["malformed", "redirect", "accepted"])
 def test_unreadable_successful_write_response_requires_reconciliation(
     db_url, run, response_type: str
 ) -> None:  # type: ignore[no-untyped-def]
@@ -180,6 +180,17 @@ def test_unreadable_successful_write_response_requires_reconciliation(
         if request.method == "PUT":
             if response_type == "redirect":
                 return httpx.Response(302, headers={"location": "http://other.test/status"})
+            if response_type == "accepted":
+                return httpx.Response(
+                    202,
+                    json={
+                        "schema_version": "1.0",
+                        "as_of": datetime.now(UTC).isoformat(),
+                        "operation_ref": "synthetic",
+                        "case_ref": "case",
+                        "status": "status",
+                    },
+                )
             return httpx.Response(200, content=b"invalid-json")
         return httpx.Response(
             200, json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "UNKNOWN"}

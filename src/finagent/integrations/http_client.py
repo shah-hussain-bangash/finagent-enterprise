@@ -113,7 +113,9 @@ class ConnectorHttpClient:
                 raise ConnectorError(ErrorKind.INVALID_REQUEST, self.source)
         return template.format(**{k: quote(v, safe="") for k, v in params.items()})
 
-    def _once(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+    def _once(
+        self, method: str, path: str, *, require_complete: bool = False, **kwargs: Any
+    ) -> dict[str, Any]:
         decision = self._limiter.hit(self.source, self._bucket)
         if not decision.allowed:
             raise ConnectorError(ErrorKind.RATE_LIMITED, self.source, float(decision.retry_after_s))
@@ -137,6 +139,8 @@ class ConnectorHttpClient:
                 error = _classify(response, self.source)
                 if error is not None:
                     raise error
+                if response.status_code == 202 and require_complete:
+                    raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                 if response.status_code == 206 or "content-range" in response.headers:
                     raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source)
                 if encoded:
@@ -215,12 +219,22 @@ class ConnectorHttpClient:
         json_body: dict[str, Any] | None = None,
         idempotency_key: str | None = None,
         retry: bool = True,
+        require_complete: bool = False,
     ) -> dict[str, Any]:
         path = self._path(template, params or {})
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         policy = self._policy if retry else RetryPolicy(max_attempts=1)
         return self._observed(
-            "JSON", lambda: self._once(method, path, params=query, json=json_body, headers=headers), policy
+            "JSON",
+            lambda: self._once(
+                method,
+                path,
+                require_complete=require_complete or method.upper() == "GET",
+                params=query,
+                json=json_body,
+                headers=headers,
+            ),
+            policy,
         )
 
     def get_bytes(self, template: str, params: dict[str, str], max_bytes: int) -> tuple[bytes, str]:

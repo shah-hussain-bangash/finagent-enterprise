@@ -408,6 +408,7 @@ class CaseStatusConnector:
                 json_body={"status": self._status, "reason_code": self._reason},
                 idempotency_key=operation_key,
                 retry=False,  # never blind-retry a write; the ledger probes instead (DIR-029)
+                require_complete=True,  # a 202 acknowledgment does not prove the effect completed
             )
         except ConnectorError as exc:
             # The provider may have applied the write before returning a response
