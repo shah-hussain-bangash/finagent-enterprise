@@ -140,7 +140,7 @@ def compute_gaps(
         sanctions = by_key.get(("SANCTIONS_SUMMARY", subject))
         summary = evidence_content(sanctions).get("summary") if sanctions else None
         status = summary.get("screening_status") if isinstance(summary, dict) else None
-        if status in ("POTENTIAL_MATCH_PENDING_REVIEW", "NOT_SCREENED"):
+        if status in ("POTENTIAL_MATCH_PENDING_REVIEW", "CONFIRMED_MATCH", "NOT_SCREENED"):
             gaps.append(
                 _gap(
                     "SCREENING_NOT_RESOLVED",
