@@ -140,14 +140,15 @@ def compute_gaps(
         sanctions = by_key.get(("SANCTIONS_SUMMARY", subject))
         summary = evidence_content(sanctions).get("summary") if sanctions else None
         status = summary.get("screening_status") if isinstance(summary, dict) else None
-        if status in ("POTENTIAL_MATCH_PENDING_REVIEW", "CONFIRMED_MATCH", "NOT_SCREENED"):
+        if sanctions is not None and status != "NO_MATCH":
+            display_status = status if isinstance(status, str) and status else "unavailable"
             gaps.append(
                 _gap(
                     "SCREENING_NOT_RESOLVED",
                     REVIEW,
                     "SANCTIONS_SUMMARY",
                     subject,
-                    f"screening status {status}; resolution is outside platform authority",
+                    f"screening status {display_status}; resolution is outside platform authority",
                 )
             )
     docs = [i for i in items if i.source_type == "DOCUMENT_EXTRACTION"]
