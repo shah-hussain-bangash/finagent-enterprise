@@ -453,7 +453,7 @@ class HttpNotificationAdapter:
 
     def send(self, notification: Notification) -> None:
         try:
-            self._c.request_json(
+            body = self._c.request_json(
                 "POST",
                 "/v1/notifications",
                 json_body={
@@ -474,6 +474,10 @@ class HttpNotificationAdapter:
                     return
                 raise NotificationError("DELIVERY_UNCONFIRMED", transient=True) from exc
             raise NotificationError(exc.kind.value, transient=False) from exc
+        if body.get("idempotency_key", notification.idempotency_key) != notification.idempotency_key:
+            raise NotificationError("INCONSISTENT_ACKNOWLEDGMENT", transient=False)
+        if "accepted" in body and body["accepted"] is not True:
+            raise NotificationError("DELIVERY_UNCONFIRMED", transient=True)
 
     def status(self, tenant_id: uuid.UUID, idempotency_key: str) -> DeliveryStatus:
         """The client is already bound to one tenant's credential; tenant_id is for the port."""

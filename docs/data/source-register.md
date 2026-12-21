@@ -38,3 +38,9 @@ For synthetic case-status and notification status responses, an explicitly retur
 inconsistent. An omitted echo is still accepted and does not independently prove key binding.
 Notification status lookups do not truncate overlong keys; keys that cannot be represented by the
 connector path are treated as unknown. A real provider's key binding and limits remain unverified.
+
+For a successful synthetic notification response, an explicitly non-true `accepted` value remains
+unconfirmed, and a conflicting echoed idempotency key stops automatic escalation retries with an
+`INCONSISTENT_ACKNOWLEDGMENT` reason. A stopped retry does not prove non-delivery; the workflow
+operation ledger may probe the requested key separately. Omitted optional fields retain the current
+synthetic behavior. Real acknowledgment fields and delivery guarantees require provider review.

@@ -719,7 +719,8 @@ def test_checkpoints_are_encrypted_tenant_bound_and_scope_checked(make_worker, d
 
 
 @pytest.mark.req("FR-033", "NQ-020")
-def test_pending_notification_requires_reconciliation(db_url, run) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("response_type", ["pending", "not_accepted", "wrong_key"])
+def test_pending_notification_requires_reconciliation(db_url, run, response_type: str) -> None:  # type: ignore[no-untyped-def]
     import httpx
 
     from finagent.integrations.http_client import ConnectorHttpClient
@@ -735,10 +736,13 @@ def test_pending_notification_requires_reconciliation(db_url, run) -> None:  # t
 
     def respond(request: httpx.Request) -> httpx.Response:
         calls.append(request.method)
-        return httpx.Response(
-            202 if request.method == "POST" else 200,
-            json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "PENDING"},
-        )
+        response = {"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "PENDING"}
+        if request.method == "POST" and response_type == "not_accepted":
+            response["accepted"] = False
+        if request.method == "POST" and response_type == "wrong_key":
+            response["idempotency_key"] = "different"
+        status = 202 if request.method == "POST" and response_type == "pending" else 200
+        return httpx.Response(status, json=response)
 
     http = httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond))
     adapter = HttpNotificationAdapter(
@@ -772,5 +776,5 @@ def test_pending_notification_requires_reconciliation(db_url, run) -> None:  # t
             select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
         )
         assert operation is not None and operation.status == "OUTCOME_UNCERTAIN" and operation.attempts == 1
-    assert calls == ["POST", "GET", "GET"]
+    assert calls == (["POST", "GET", "GET"] if response_type == "pending" else ["POST", "GET"])
     http.close()
