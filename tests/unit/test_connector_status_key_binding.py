@@ -112,3 +112,30 @@ def test_case_write_missing_reference_with_conflicting_key_is_inconsistent():
     with pytest.raises(InconsistentAcknowledgmentError):
         CaseStatusConnector(client, "case", "DONE", "reason").apply("requested-key")
     client.close()
+
+
+@pytest.mark.parametrize("field", ["case_ref", "status"])
+def test_conflicting_acknowledgment_is_inconsistent_even_without_reference(field):
+    body = envelope(case_ref="case", status="DONE")
+    body[field] = "different"
+    client = make_client(lambda _: httpx.Response(200, json=body))
+    with pytest.raises(InconsistentAcknowledgmentError):
+        CaseStatusConnector(client, "case", "DONE", "reason").apply("requested-key")
+    client.close()
+
+
+def test_missing_reference_without_contradictory_fields_remains_ambiguous():
+    client = make_client(lambda _: httpx.Response(200, json=envelope()))
+    with pytest.raises(ValueError, match="lacks an operation reference"):
+        CaseStatusConnector(client, "case", "DONE", "reason").apply("requested-key")
+    client.close()
+
+
+@pytest.mark.parametrize("missing", ["case_ref", "status"])
+def test_acknowledgment_missing_binding_with_reference_is_inconsistent(missing):
+    body = envelope(operation_ref="ref", case_ref="case", status="DONE")
+    body.pop(missing)
+    client = make_client(lambda _: httpx.Response(200, json=body))
+    with pytest.raises(InconsistentAcknowledgmentError):
+        CaseStatusConnector(client, "case", "DONE", "reason").apply("requested-key")
+    client.close()

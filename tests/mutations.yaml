@@ -713,7 +713,7 @@
   file: src/finagent/integrations/sources.py
   find: '        if body.get("case_ref") != self._case or body.get("status") != self._status:'
   replace: '        if False:'
-  tests: [tests/recovery/test_fault_recovery.py::test_mismatched_write_acknowledgment_requires_reconciliation]
+  tests: [tests/recovery/test_fault_recovery.py::test_mismatched_write_acknowledgment_requires_reconciliation, tests/unit/test_connector_status_key_binding.py::test_acknowledgment_missing_binding_with_reference_is_inconsistent]
 
 - id: case-probe-binding
   control: applied case-status probes must identify the requested case and status
@@ -777,3 +777,17 @@
   find: '            if value in (".", "..") or not _PARAM.fullmatch(value):'
   replace: '            if not _PARAM.fullmatch(value):'
   tests: [tests/unit/test_connector_dot_segments.py::test_dot_segment_identifier_is_rejected_before_request]
+
+- id: case-ack-case-contradiction-before-reference
+  control: a contradictory case reference cannot be masked by a missing acknowledgment reference
+  file: src/finagent/integrations/sources.py
+  find: '            or ("case_ref" in body and body["case_ref"] != self._case)'
+  replace: '            or False'
+  tests: [tests/unit/test_connector_status_key_binding.py::test_conflicting_acknowledgment_is_inconsistent_even_without_reference]
+
+- id: case-ack-status-contradiction-before-reference
+  control: a contradictory case status cannot be masked by a missing acknowledgment reference
+  file: src/finagent/integrations/sources.py
+  find: '            or ("status" in body and body["status"] != self._status)'
+  replace: '            or False'
+  tests: [tests/unit/test_connector_status_key_binding.py::test_conflicting_acknowledgment_is_inconsistent_even_without_reference]

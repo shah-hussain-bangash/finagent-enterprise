@@ -252,7 +252,10 @@ def test_missing_write_acknowledgment_requires_reconciliation(db_url, run) -> No
 
 @pytest.mark.req("FR-033", "NQ-020")
 @pytest.mark.parametrize("field", ["case_ref", "status", "idempotency_key"])
-def test_mismatched_write_acknowledgment_requires_reconciliation(db_url, run, field: str) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("include_reference", [True, False])
+def test_mismatched_write_acknowledgment_requires_reconciliation(
+    db_url, run, field: str, include_reference: bool
+) -> None:  # type: ignore[no-untyped-def]
     from unittest.mock import Mock
 
     from finagent.integrations.sources import CaseStatusConnector
@@ -272,6 +275,8 @@ def test_mismatched_write_acknowledgment_requires_reconciliation(db_url, run, fi
     )
     client = Mock()
     acknowledgment = {"operation_ref": "synthetic", "case_ref": "case", "status": "status"}
+    if not include_reference:
+        acknowledgment.pop("operation_ref")
     acknowledgment[field] = "different"
     client.request_json.side_effect = [acknowledgment, {"state": "APPLIED"}]
     with pytest.raises(OutcomeUncertainError):

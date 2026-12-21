@@ -419,7 +419,11 @@ class CaseStatusConnector:
             }:
                 raise EffectRejectedError(exc.kind.value) from exc
             raise
-        if body.get("idempotency_key", operation_key) != operation_key:
+        if (
+            body.get("idempotency_key", operation_key) != operation_key
+            or ("case_ref" in body and body["case_ref"] != self._case)
+            or ("status" in body and body["status"] != self._status)
+        ):
             raise InconsistentAcknowledgmentError("Case status acknowledgment does not match the request")
         reference = body.get("operation_ref")
         if not isinstance(reference, str) or not reference.strip():
