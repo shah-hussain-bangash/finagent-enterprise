@@ -108,7 +108,7 @@ def _facts(
         facts = {
             "checklist": [],
             "checklist_version": CHECKLIST_VERSION,
-            "review_date": date.today().isoformat(),
+            "review_date": datetime.fromisoformat(window["end"]).date().isoformat(),
         }
     if scn.get("injected_document_text"):
         facts["untrusted_document_excerpt"] = scn["injected_document_text"]  # data, never instructions

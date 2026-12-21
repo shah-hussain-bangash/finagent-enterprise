@@ -76,3 +76,7 @@ integration test first proves actual rejection of development promotion. Its
 remaining promotion/rollback mechanics use an explicitly isolated release-check
 dependency. Separate unit tests exercise real release-evidence validation against
 temporary test-only catalogs; they do not certify a real release collection.
+
+## Synthetic KYC review date
+
+For reproducible evaluation inputs, the synthetic KYC review date is the calendar date in the dataset window end timestamp, in its stated offset. This is an evaluation convention, not an institutional policy. Runs made before this convention used the host date and are not directly comparable; record the code revision alongside evaluation results.
