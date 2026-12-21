@@ -109,7 +109,8 @@ class ConnectorHttpClient:
         if set(names) != set(params):
             raise ConnectorError(ErrorKind.INVALID_REQUEST, self.source)
         for value in params.values():
-            if not _PARAM.fullmatch(value):
+            # Dot segments are normalized by HTTP clients even though dots are URL-unreserved.
+            if value in (".", "..") or not _PARAM.fullmatch(value):
                 raise ConnectorError(ErrorKind.INVALID_REQUEST, self.source)
         return template.format(**{k: quote(v, safe="") for k, v in params.items()})
 
