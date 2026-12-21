@@ -161,3 +161,47 @@ def test_run_fails_proposed_gate_when_rounded_metric_hides_a_failure(monkeypatch
     result = runner.run(Mock(), Mock(), ctx, "synthetic", Mock())
     assert result["metrics"]["budget_enforcement"]["passed"] is False
     assert result["gate"] == "FAIL_PROPOSED"
+
+
+def test_run_marks_partially_omitted_metric_incomplete(monkeypatch) -> None:
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from finagent.evaluation import runner
+
+    rows = [{"id": "executed"}, {"id": "omitted"}]
+    dataset = {
+        "_dataset_control": {
+            "split": "development",
+            "lineages": {row["id"]: {"customer": row["id"], "family": "synthetic"} for row in rows},
+        },
+        "dataset": "synthetic",
+        "version": "1",
+        "window": {},
+        "capability_scenarios": [],
+        "budget_scenarios": rows,
+        "retrieval_scenarios": [],
+    }
+    monkeypatch.setattr(runner, "load_dataset", lambda *args, **kwargs: (dataset, "hash"))
+    monkeypatch.setattr(
+        runner,
+        "THRESHOLDS",
+        {"metrics": {"budget_enforcement": 1.0}, "status": "PROPOSED", "version": "test"},
+    )
+    monkeypatch.setattr(
+        runner,
+        "_budget",
+        Mock(
+            side_effect=[
+                {"id": "executed", "kind": "budget", "status": "RUN_TOKENS", "passed": True},
+                {"id": "omitted", "kind": "budget", "status": "OMITTED", "passed": None},
+            ]
+        ),
+    )
+    monkeypatch.setattr(runner, "current_configuration", lambda *args: {"content": {}, "config_hash": "hash"})
+    monkeypatch.setattr(runner, "transaction", lambda *args: nullcontext(Mock()))
+    monkeypatch.setattr(runner.audit, "record", Mock())
+    monkeypatch.setattr(runner, "view", lambda row: {"gate": row.gate, "metrics": row.metrics})
+    result = runner.run(Mock(), Mock(), Mock(permissions=set()), "synthetic", Mock())
+    assert result["metrics"]["budget_enforcement"]["omitted"] == 1
+    assert result["gate"] == "INCOMPLETE"

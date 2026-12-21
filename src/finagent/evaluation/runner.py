@@ -368,7 +368,7 @@ def run(
         metrics[name].update(summary)
     gate = (
         "INCOMPLETE"
-        if any(m["passed"] is None for m in metrics.values())
+        if any(m["passed"] is None or m.get("omitted", 0) > 0 for m in metrics.values())
         else "PASS_PROPOSED"
         if all(m["passed"] for m in metrics.values())
         else "FAIL_PROPOSED"
