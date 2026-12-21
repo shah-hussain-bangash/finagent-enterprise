@@ -132,7 +132,7 @@ class ConnectorHttpClient:
                 parse_constant=_reject_json_constant,
                 object_pairs_hook=_unique_json_object,
             )
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source) from exc
         if not isinstance(body, dict) or body.get("schema_version") not in self._versions:
             raise ConnectorError(ErrorKind.SCHEMA_UNSUPPORTED, self.source)
