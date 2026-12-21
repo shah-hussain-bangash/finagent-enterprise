@@ -36,6 +36,15 @@ _PARAM = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
 _TEMPLATE_FIELD = re.compile(r"\{([a-z_]+)\}")
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def _reject_json_constant(value: str) -> None:
     raise ValueError("nonstandard JSON numeric constant")
 
@@ -118,7 +127,11 @@ class ConnectorHttpClient:
         if error is not None:
             raise error
         try:
-            body = response.json(parse_float=Decimal, parse_constant=_reject_json_constant)
+            body = response.json(
+                parse_float=Decimal,
+                parse_constant=_reject_json_constant,
+                object_pairs_hook=_unique_json_object,
+            )
         except ValueError as exc:
             raise ConnectorError(ErrorKind.INVALID_RESPONSE, self.source) from exc
         if not isinstance(body, dict) or body.get("schema_version") not in self._versions:
