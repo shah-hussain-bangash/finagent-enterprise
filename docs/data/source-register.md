@@ -32,3 +32,9 @@ idempotency key. Only a `DELIVERED` probe confirms that send; otherwise the resu
 `DELIVERY_UNCONFIRMED`. The escalation retry queue may retry with the same key and eventually give up;
 this does not establish that the provider did not deliver later. A real provider's deduplication,
 status freshness, and pending-delivery behavior require owner verification before enablement.
+
+For synthetic case-status and notification status responses, an explicitly returned
+`idempotency_key` must match the requested key; a conflicting value is treated as unknown or
+inconsistent. An omitted echo is still accepted and does not independently prove key binding.
+Notification status lookups do not truncate overlong keys; keys that cannot be represented by the
+connector path are treated as unknown. A real provider's key binding and limits remain unverified.

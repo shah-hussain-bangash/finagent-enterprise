@@ -419,6 +419,8 @@ class CaseStatusConnector:
             }:
                 raise EffectRejectedError(exc.kind.value) from exc
             raise
+        if body.get("idempotency_key", operation_key) != operation_key:
+            raise InconsistentAcknowledgmentError("Case status acknowledgment does not match the request")
         reference = body.get("operation_ref")
         if not isinstance(reference, str) or not reference.strip():
             # A malformed acknowledgment does not prove the write failed or succeeded.
@@ -431,6 +433,8 @@ class CaseStatusConnector:
         try:
             body = self._c.request_json("GET", "/v1/case-status-operations/{key}", {"key": operation_key})
         except ConnectorError:
+            return ProbeResult.UNKNOWN
+        if body.get("idempotency_key", operation_key) != operation_key:
             return ProbeResult.UNKNOWN
         if body.get("state") == "APPLIED":
             if body.get("case_ref") == self._case and body.get("status") == self._status:
@@ -474,8 +478,10 @@ class HttpNotificationAdapter:
     def status(self, tenant_id: uuid.UUID, idempotency_key: str) -> DeliveryStatus:
         """The client is already bound to one tenant's credential; tenant_id is for the port."""
         try:
-            body = self._c.request_json("GET", "/v1/notifications/{key}", {"key": idempotency_key[:128]})
+            body = self._c.request_json("GET", "/v1/notifications/{key}", {"key": idempotency_key})
         except ConnectorError:
+            return DeliveryStatus.UNKNOWN
+        if body.get("idempotency_key", idempotency_key) != idempotency_key:
             return DeliveryStatus.UNKNOWN
         if body.get("state") == "DELIVERED":
             return DeliveryStatus.DELIVERED

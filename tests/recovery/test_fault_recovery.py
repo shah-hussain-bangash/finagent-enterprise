@@ -251,7 +251,7 @@ def test_missing_write_acknowledgment_requires_reconciliation(db_url, run) -> No
 
 
 @pytest.mark.req("FR-033", "NQ-020")
-@pytest.mark.parametrize("field", ["case_ref", "status"])
+@pytest.mark.parametrize("field", ["case_ref", "status", "idempotency_key"])
 def test_mismatched_write_acknowledgment_requires_reconciliation(db_url, run, field: str) -> None:  # type: ignore[no-untyped-def]
     from unittest.mock import Mock
 
@@ -292,6 +292,7 @@ def test_mismatched_write_acknowledgment_requires_reconciliation(db_url, run, fi
         {"state": "APPLIED"},
         {"state": "APPLIED", "case_ref": "wrong", "status": "status"},
         {"state": "APPLIED", "case_ref": "case", "status": "wrong"},
+        {"state": "APPLIED", "case_ref": "case", "status": "status", "idempotency_key": "different"},
     ],
 )
 def test_unbound_applied_probe_requires_reconciliation(db_url, run, probe) -> None:  # type: ignore[no-untyped-def]
