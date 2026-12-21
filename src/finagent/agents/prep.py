@@ -410,6 +410,27 @@ def prepare(
         )
     facts = CaseFacts(tenant_id, case, alert, snapshot, items, calcs)
     required_sources = requirement_for(alert.alert_type).sources
+    for subject_ref in alert.subject_refs:
+        for source_type in required_sources:
+            if _first(items, source_type, subject_ref) is not None:
+                continue
+            if any(
+                gap.get("code") == "SOURCE_MISSING"
+                and gap.get("source_type") == source_type
+                and gap.get("source_ref") == subject_ref
+                and gap.get("severity") == "BLOCKING"
+                for gap in snapshot.gaps
+            ):
+                continue
+            facts.runtime_gaps.append(
+                {
+                    "code": "SOURCE_MISSING",
+                    "severity": "BLOCKING",
+                    "source_type": source_type,
+                    "source_ref": subject_ref,
+                    "detail": "required source is unavailable during agent preparation",
+                }
+            )
     for item in items:
         if item.source_type not in required_sources or (
             alert.subject_refs and item.source_ref not in alert.subject_refs
