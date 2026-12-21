@@ -104,6 +104,8 @@ def compute(
     expected_turnover: dict[str, Any] | None,
 ) -> CalcSet:
     out = CalcSet()
+    if any(isinstance(item["amount"], float) for item in items):
+        raise TypeError("float amounts are forbidden; use Decimal or str")
     txns = [
         Txn(
             str(t["source_transaction_id"]),
