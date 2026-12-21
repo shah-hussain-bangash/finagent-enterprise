@@ -128,9 +128,9 @@ def _input(
         task=task,
         evidence=EvidenceBundle(
             snapshot_id=str(facts.snapshot.id),
-            completeness_status=facts.snapshot.completeness_status,
+            completeness_status=facts.effective_completeness,
             evidence_refs=[EvidenceRef.model_validate(ref) for ref in refs],
-            known_gaps=list(facts.snapshot.gaps),
+            known_gaps=facts.gaps,
         ),
         facts=data,
         policy_configuration={
@@ -581,7 +581,7 @@ def run_report(
                 "capability_id": upstream_result.capability_id,
             }
 
-    missing: list[str] = []
+    missing: list[str] = [str(gap["detail"]) for gap in facts.runtime_gaps]
 
     for upstream_result in upstream:
         missing += list(
@@ -616,7 +616,7 @@ def run_report(
         "missing_evidence": missing_evidence,
         "upstream_statuses": sorted({item.status for item in upstream}),
         "snapshot_version": facts.snapshot.version_no,
-        "snapshot_completeness": (facts.snapshot.completeness_status),
+        "snapshot_completeness": facts.effective_completeness,
         "sources": sources,
     }
 
@@ -657,7 +657,7 @@ def run_report(
         ),
         "evidence_scope": (
             f"Evidence snapshot version {facts.snapshot.version_no} "
-            + f"({facts.snapshot.completeness_status}); "
+            + f"({facts.effective_completeness}); "
             + f"sources: {', '.join(sources)}."
         ),
     }

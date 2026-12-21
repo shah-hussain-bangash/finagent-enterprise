@@ -87,11 +87,12 @@ def compute_gaps(
                     _gap("SOURCE_MISSING", BLOCKING, source, subject, "required source not retrieved")
                 )
                 continue
-            if item.completeness == "INCOMPLETE":
-                reasons = (
-                    ",".join(evidence_content(item).get("completeness", {}).get("reasons", []))
-                    or "unspecified"
-                )
+            content = evidence_content(item)
+            unavailable_transactions = source == "TRANSACTIONS" and not isinstance(content.get("items"), list)
+            if item.completeness == "INCOMPLETE" or unavailable_transactions:
+                reasons = ",".join(content.get("completeness", {}).get("reasons", [])) or "unspecified"
+                if unavailable_transactions:
+                    reasons = f"{reasons},transaction_items_unavailable"
                 gaps.append(
                     _gap("SOURCE_INCOMPLETE", BLOCKING, source, subject, f"incomplete retrieval: {reasons}")
                 )

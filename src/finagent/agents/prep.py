@@ -42,6 +42,7 @@ class CaseFacts:
     documents: list[dict[str, Any]] = field(default_factory=list)
     checklist_numbers: set[Decimal] = field(default_factory=set)
     document_selection: dict[str, Any] | None = None
+    runtime_gaps: list[dict[str, Any]] = field(default_factory=list)
 
     def ref(self, item: EvidenceItem) -> str:
         return f"ev:{item.id}"
@@ -51,15 +52,23 @@ class CaseFacts:
         return {str(i.id): evidence_content(i) for i in self.items}
 
     @property
+    def gaps(self) -> list[dict[str, Any]]:
+        return [*self.snapshot.gaps, *self.runtime_gaps]
+
+    @property
     def gap_codes(self) -> set[str]:
-        return {g["code"] for g in self.snapshot.gaps}
+        return {g["code"] for g in self.gaps}
 
     @property
     def blocking(self) -> bool:
         return (
-            any(g["severity"] == "BLOCKING" for g in self.snapshot.gaps)
+            any(g["severity"] == "BLOCKING" for g in self.gaps)
             or self.snapshot.completeness_status == "INCOMPLETE"
         )
+
+    @property
+    def effective_completeness(self) -> str:
+        return "INCOMPLETE" if self.blocking else self.snapshot.completeness_status
 
 
 def _first(items: list[EvidenceItem], source_type: str, ref: str | None = None) -> EvidenceItem | None:
@@ -376,11 +385,14 @@ def prepare(
     txn = _first(items, "TRANSACTIONS", subject)
     profile = _first(items, "CUSTOMER_PROFILE", subject)
     threshold = threshold_of(settings)
+    txn_items = evidence_content(txn).get("items") if txn is not None else None
     if txn is None:
         calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
+    elif not isinstance(txn_items, list):
+        calcs = CalcSet(disclosures=["Transaction evidence content is unavailable: totals are not computed."])
     else:
         calcs = compute(
-            list(evidence_content(txn).get("items", [])),
+            txn_items,
             threshold=threshold,
             window_start=alert.window_start,
             window_end=alert.window_end,
@@ -391,6 +403,26 @@ def prepare(
             ),
         )
     facts = CaseFacts(tenant_id, case, alert, snapshot, items, calcs)
+    if (
+        txn is not None
+        and not isinstance(txn_items, list)
+        and not any(
+            g.get("code") == "SOURCE_INCOMPLETE"
+            and g.get("source_type") == "TRANSACTIONS"
+            and g.get("source_ref") == txn.source_ref
+            and g.get("severity") == "BLOCKING"
+            for g in snapshot.gaps
+        )
+    ):
+        facts.runtime_gaps.append(
+            {
+                "code": "SOURCE_INCOMPLETE",
+                "severity": "BLOCKING",
+                "source_type": "TRANSACTIONS",
+                "source_ref": txn.source_ref,
+                "detail": "transaction evidence content is unavailable",
+            }
+        )
     conflicts = list(
         session.scalars(
             select(EvidenceConflict).where(
@@ -401,7 +433,7 @@ def prepare(
         )
     )
     facts.checklist = _checklist(facts, conflicts, datetime.now(UTC).date())
-    facts.indicators = _indicators(calcs, threshold, settings) if txn else []
+    facts.indicators = _indicators(calcs, threshold, settings) if isinstance(txn_items, list) else []
     facts.documents = [
         {
             "evidence_ref": facts.ref(d),
