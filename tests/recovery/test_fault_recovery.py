@@ -780,3 +780,52 @@ def test_pending_notification_requires_reconciliation(db_url, run, response_type
         ["POST", "GET", "GET"] if response_type in {"pending", "success_pending"} else ["POST", "GET"]
     )
     http.close()
+
+
+@pytest.mark.req("FR-033", "NQ-020")
+@pytest.mark.parametrize("crash_point", ["before_external_apply", "after_external_apply"])
+def test_not_found_replay_relies_on_provider_idempotency(db_url, run, crash_point: str) -> None:  # type: ignore[no-untyped-def]
+    from finagent.services.workflow_service.external_ops import OperationSpec, ProbeResult, execute_once
+
+    class IdempotentSyntheticProvider:
+        target_system = "synthetic-replay"
+
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.delivered: dict[str, str] = {}
+
+        def apply(self, key: str) -> str:
+            self.calls.append(key)
+            return self.delivered.setdefault(key, "synthetic-reference")
+
+        def probe(self, key: str) -> ProbeResult:
+            # Deliberately stale after a successful first apply; never proof of non-delivery.
+            return ProbeResult.NOT_FOUND
+
+    tenant_id = tenant_of(db_url, run["run_id"])
+    spec = OperationSpec(
+        tenant_id=tenant_id,
+        case_id=uuid.UUID(run["case_id"]),
+        operation_type="SYNTHETIC_REPLAY",
+        operation_key=str(uuid.uuid4()),
+        request_hash="a" * 64,
+    )
+    factory = session_factory(db_url)
+    provider = IdempotentSyntheticProvider()
+
+    def crash(point: str) -> None:
+        if point == crash_point:
+            raise RuntimeError("synthetic interruption")
+
+    with pytest.raises(RuntimeError, match="synthetic interruption"):
+        execute_once(factory, spec, provider, fault=crash)
+    with transaction(factory) as session:
+        operation = session.scalar(
+            select(ExternalOperation).where(ExternalOperation.operation_key == spec.operation_key)
+        )
+        assert operation is not None and operation.status == "SENT" and operation.attempts == 1
+    operation = execute_once(factory, spec, provider)
+    assert operation.status == "CONFIRMED" and operation.attempts == 2
+    execute_once(factory, spec, provider)
+    assert provider.calls == [spec.operation_key] * (1 if crash_point == "before_external_apply" else 2)
+    assert provider.delivered == {spec.operation_key: "synthetic-reference"}
