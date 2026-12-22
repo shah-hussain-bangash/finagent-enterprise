@@ -20,6 +20,48 @@ ROW = {
 }
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("source_transaction_id", ""),
+        ("amount", "not-a-number"),
+        ("amount", "NaN"),
+        ("amount", 1.25),
+        ("currency", "bad"),
+        ("direction", "UNKNOWN"),
+        ("status", "UNKNOWN"),
+        ("channel", None),
+        ("value_date", "not-a-date"),
+        ("value_date", "20261001"),
+    ],
+)
+def test_invalid_calculation_field_blocks_snapshot(field, value):
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    alert = Alert(alert_type="TM_STRUCTURING", subject_refs=["synthetic-subject"])
+    item = EvidenceItem(
+        source_type="TRANSACTIONS",
+        source_ref="synthetic-subject",
+        completeness="COMPLETE",
+        freshness="FRESH",
+        as_of=now,
+        content={"items": [{**ROW, field: value}]},
+    )
+    gaps = compute_gaps(alert, [item], now, timedelta(hours=1))
+    assert any(
+        g["code"] == "SOURCE_INCOMPLETE"
+        and g["source_type"] == "TRANSACTIONS"
+        and g["severity"] == "BLOCKING"
+        for g in gaps
+    )
+
+
+def test_valid_calculation_fields_remain_available():
+    from finagent.services.evidence_service.snapshots import required_source_content_available
+
+    assert required_source_content_available("TRANSACTIONS", {"items": [ROW]})
+    assert required_source_content_available("TRANSACTIONS", {"items": []})
+
+
 @pytest.mark.parametrize("missing", list(ROW))
 def test_missing_calculation_field_blocks_snapshot(missing):
     now = datetime(2026, 12, 1, tzinfo=UTC)
@@ -41,7 +83,8 @@ def test_missing_calculation_field_blocks_snapshot(missing):
     )
 
 
-def test_missing_calculation_field_blocks_old_snapshot_without_partial_totals(monkeypatch):
+@pytest.mark.parametrize("row", [{k: v for k, v in ROW.items() if k != "amount"}, {**ROW, "amount": "NaN"}])
+def test_invalid_row_blocks_old_snapshot_without_partial_totals(monkeypatch, row):
     subject = "synthetic-subject"
     alert = SimpleNamespace(
         subject_refs=[subject],
@@ -53,7 +96,7 @@ def test_missing_calculation_field_blocks_old_snapshot_without_partial_totals(mo
     item = SimpleNamespace(
         source_type="TRANSACTIONS",
         source_ref=subject,
-        content={"items": [{k: v for k, v in ROW.items() if k != "amount"}]},
+        content={"items": [row]},
     )
     session = Mock()
     session.execute.return_value.one.return_value = (Mock(), alert)

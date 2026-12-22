@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -33,6 +34,7 @@ from finagent.database.models import (
     OutboxEvent,
 )
 from finagent.domain.fingerprint import fingerprint
+from finagent.domain.money import Direction, Money, TxStatus
 from finagent.services.audit_service import writer as audit
 from finagent.services.evidence_service.items import (
     current_items,
@@ -73,6 +75,34 @@ def _gap(code: str, severity: str, source_type: str, source_ref: str | None, det
     }
 
 
+def _transaction_calculation_fields_available(item: Any) -> bool:
+    """Validate fields needed by calculations; this does not verify source truth."""
+    if not isinstance(item, dict):
+        return False
+    try:
+        identifier, channel = item["source_transaction_id"], item["channel"]
+        amount, currency = item["amount"], item["currency"]
+        if not isinstance(identifier, str) or not identifier.strip():
+            return False
+        if not isinstance(channel, str) or not channel.strip():
+            return False
+        if isinstance(amount, bool) or not isinstance(amount, (str, int, Decimal)):
+            return False
+        if not isinstance(currency, str):
+            return False
+        Money(str(amount), currency)
+        Direction(item["direction"])
+        TxStatus(item["status"])
+        value_date = item["value_date"]
+        if not isinstance(value_date, str):
+            return False
+        if date.fromisoformat(value_date).isoformat() != value_date:
+            return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
 def required_source_content_available(source: str, content: dict[str, Any]) -> bool:
     """Check usable source structure, not the authenticity of source data."""
     shapes = {
@@ -88,16 +118,7 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
     if not isinstance(value, shape[1]):
         return False
     if source == "TRANSACTIONS":
-        required = {
-            "source_transaction_id",
-            "amount",
-            "currency",
-            "direction",
-            "status",
-            "channel",
-            "value_date",
-        }
-        return all(isinstance(item, dict) and required <= item.keys() for item in value)
+        return all(_transaction_calculation_fields_available(item) for item in value)
     return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
 
 
