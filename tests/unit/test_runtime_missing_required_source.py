@@ -47,9 +47,10 @@ def test_absent_transaction_source_blocks_old_complete_snapshot(monkeypatch):
     assert facts.snapshot.gaps == [] and facts.snapshot.completeness_status == "COMPLETE"
 
 
-def test_present_empty_transaction_source_does_not_create_runtime_gap(monkeypatch):
+def test_present_empty_transaction_source_is_not_missing_but_window_is_unverified(monkeypatch):
     facts = prepare_snapshot(monkeypatch, include_transactions=True)
-    assert facts.runtime_gaps == []
+    assert not any(g["severity"] == "BLOCKING" for g in facts.runtime_gaps)
+    assert any(g["code"] == "TRANSACTION_WINDOW_UNVERIFIED" for g in facts.runtime_gaps)
     assert facts.effective_completeness == "COMPLETE"
 
 

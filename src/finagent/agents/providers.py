@@ -236,7 +236,11 @@ def _aml(inp: Mapping[str, object]) -> dict[str, object]:
             )
 
     gaps = evidence.get("known_gaps", [])
-    blocking = [gap for gap in gaps if gap.get("severity") == "BLOCKING"]
+    limiting = [
+        gap
+        for gap in gaps
+        if gap.get("severity") == "BLOCKING" or gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
+    ]
 
     for gap in gaps:
         if gap.get("source_type") in ("TRANSACTIONS", "CUSTOMER_PROFILE", "CALCULATION"):
@@ -251,10 +255,10 @@ def _aml(inp: Mapping[str, object]) -> dict[str, object]:
             )
 
     return {
-        "status": "PARTIAL" if blocking else "SUCCEEDED",
+        "status": "PARTIAL" if limiting else "SUCCEEDED",
         "findings": findings,
         "limitations": {
-            "missing_evidence": [gap["detail"] for gap in blocking],
+            "missing_evidence": [gap["detail"] for gap in limiting],
             "contradictions": [],
             "unsupported_claims": [],
             "unresolved_questions": calculations.get("disclosures", []),

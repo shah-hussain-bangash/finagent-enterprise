@@ -26,6 +26,7 @@ from finagent.services.evidence_service.snapshots import (
     requirement_for,
     snapshot_items,
     transaction_window_matches,
+    transaction_window_proof_supplied,
 )
 
 CHECKLIST_VERSION = "kyc-checklist-0.1-SYNTHETIC"
@@ -519,6 +520,25 @@ def prepare(
                 evidence_content(item), alert.window_start, alert.window_end
             )
         if available:
+            if (
+                item.source_type == "TRANSACTIONS"
+                and not transaction_window_proof_supplied(evidence_content(item))
+                and not any(
+                    g.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
+                    and g.get("source_ref") == item.source_ref
+                    for g in snapshot.gaps
+                )
+            ):
+                facts.runtime_gaps.append(
+                    {
+                        "code": "TRANSACTION_WINDOW_UNVERIFIED",
+                        "severity": "REVIEW",
+                        "source_type": "TRANSACTIONS",
+                        "source_ref": item.source_ref,
+                        "detail": "Transaction window coverage is unverified because "
+                        "saved window proof is absent.",
+                    }
+                )
             continue
         if any(
             g.get("code") == "SOURCE_INCOMPLETE"

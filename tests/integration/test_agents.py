@@ -40,6 +40,51 @@ def requests_of(factory: Any, capability: str) -> list[tuple[str, str]]:
         return [(r.purpose, r.status) for r in rows]
 
 
+def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) -> None:
+    from finagent.agents.providers import RESPONDERS
+
+    facts = prep.facts()
+    scope, _provider = prep.scope()
+    detail = "Transaction window coverage is unverified because saved window proof is absent."
+    facts.snapshot.gaps = [
+        *facts.snapshot.gaps,
+        {
+            "code": "TRANSACTION_WINDOW_UNVERIFIED",
+            "severity": "REVIEW",
+            "source_type": "TRANSACTIONS",
+            "source_ref": "synthetic",
+            "detail": detail,
+        },
+    ]
+    assert not facts.blocking
+    aml_responder = RESPONDERS["AG-AML"]
+
+    def omit_aml_gap(inp: Any) -> dict[str, Any]:
+        output = aml_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["findings"] = [f for f in output["findings"] if f["claim_type"] != "GAP"]
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "AG-AML", omit_aml_gap)
+    aml = run_simple("AG-AML", facts, scope)
+    assert aml.status == "PARTIAL" and detail in aml.limitations["missing_evidence"]
+
+    kyc = run_simple("AG-KYC", facts, scope)
+    kyc.status = "SUCCEEDED"  # isolate report enforcement from upstream status
+    report_responder = RESPONDERS["AG-REPORT"]
+
+    def omit_report_gap(inp: Any) -> dict[str, Any]:
+        output = report_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "AG-REPORT", omit_report_gap)
+    report = run_report(facts, scope, [kyc])
+    assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
+
+
 @pytest.mark.req(
     "AER-005",
     "AER-006",

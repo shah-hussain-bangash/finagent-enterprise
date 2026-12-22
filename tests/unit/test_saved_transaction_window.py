@@ -90,6 +90,10 @@ def test_equivalent_timezone_window_remains_usable():
         g["code"] == "SOURCE_INCOMPLETE" and g["source_type"] == "TRANSACTIONS"
         for g in compute_gaps(alert, [item], now, timedelta(hours=1))
     )
+    assert not any(
+        g["code"] == "TRANSACTION_WINDOW_UNVERIFIED"
+        for g in compute_gaps(alert, [item], now, timedelta(hours=1))
+    )
 
 
 def test_old_snapshot_with_wrong_window_withholds_calculations(monkeypatch):

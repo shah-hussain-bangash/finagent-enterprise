@@ -329,6 +329,12 @@ def _finish(
         JsonDict,
         output.limitations.model_dump(),
     )
+    if cap_id == "AG-AML" and report.passed:
+        window_limits = [
+            str(gap["detail"]) for gap in facts.gaps if gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
+        ]
+        current_missing = cast(list[str], limitations["missing_evidence"])
+        limitations["missing_evidence"] = list(dict.fromkeys([*window_limits, *current_missing]))[:50]
 
     stored: JsonDict = {
         "findings": report.accepted,
@@ -426,16 +432,22 @@ def run_simple(
 
     extra: set[Decimal] = facts.checklist_numbers if cap_id == "AG-KYC" else set()
 
+    report = validate_output(output, _ctx(facts, extra=extra))
+    if (
+        cap_id == "AG-AML"
+        and report.status == "SUCCEEDED"
+        and any(gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED" for gap in facts.gaps)
+    ):
+        report.status = "PARTIAL"
+        report.notes.append("Status downgraded to PARTIAL: transaction window coverage is unverified.")
+
     return _finish(
         cap_id,
         facts,
         scope,
         output,
         usage,
-        validate_output(
-            output,
-            _ctx(facts, extra=extra),
-        ),
+        report,
     )
 
 
@@ -581,7 +593,15 @@ def run_report(
                 "capability_id": upstream_result.capability_id,
             }
 
+    window_limits = [
+        str(gap["detail"]) for gap in facts.gaps if gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
+    ]
     missing: list[str] = [str(gap["detail"]) for gap in facts.runtime_gaps]
+    missing += [
+        str(gap["detail"])
+        for gap in facts.snapshot.gaps
+        if gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
+    ]
 
     for upstream_result in upstream:
         missing += list(
@@ -679,7 +699,9 @@ def run_report(
         },
     )
 
-    if report.status == "SUCCEEDED" and any(item.status != "SUCCEEDED" for item in upstream):
+    if report.status == "SUCCEEDED" and (
+        window_limits or any(item.status != "SUCCEEDED" for item in upstream)
+    ):
         report.status = "PARTIAL"
 
     retain_content = report.passed and report.status in (
@@ -708,6 +730,8 @@ def run_report(
         limitations["unresolved_questions"] = list(
             dict.fromkeys([*facts.calcs.disclosures, *validated_questions])
         )[:50]
+        validated_missing = cast(list[str], limitations["missing_evidence"])
+        limitations["missing_evidence"] = list(dict.fromkeys([*window_limits, *validated_missing]))[:50]
 
     stored: JsonDict = {
         "sections": sections,
