@@ -74,7 +74,7 @@ def _gap(code: str, severity: str, source_type: str, source_ref: str | None, det
 
 
 def required_source_content_available(source: str, content: dict[str, Any]) -> bool:
-    """Check the expected outer shape, not the authenticity of source data."""
+    """Check usable source structure, not the authenticity of source data."""
     shapes = {
         "CUSTOMER_PROFILE": ("profile", dict),
         "TRANSACTIONS": ("items", list),
@@ -87,6 +87,17 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
     value = content.get(shape[0])
     if not isinstance(value, shape[1]):
         return False
+    if source == "TRANSACTIONS":
+        required = {
+            "source_transaction_id",
+            "amount",
+            "currency",
+            "direction",
+            "status",
+            "channel",
+            "value_date",
+        }
+        return all(isinstance(item, dict) and required <= item.keys() for item in value)
     return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
 
 
