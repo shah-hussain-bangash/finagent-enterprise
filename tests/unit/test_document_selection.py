@@ -217,3 +217,71 @@ def test_kyc_review_date_must_not_be_in_the_future(days_ago: int, expected_state
     assert result["state"] == expected_state
     if days_ago < 0:
         assert "future" in result["detail"].lower() or "after" in result["detail"].lower()
+
+
+def test_identity_consistency_requires_comparable_fields_in_readable_passport() -> None:
+    profile = EvidenceItem(
+        id=uuid.uuid4(),
+        source_type="CUSTOMER_PROFILE",
+        source_ref=SUBJECT,
+        content={"profile": {"full_name": "Synthetic Person", "date_of_birth": "1990-01-01"}},
+    )
+    for passport in (
+        document("unreadable", None, kind="PASSPORT", status="QUARANTINED"),
+        document("missing-fields", "2036-09-28", kind="PASSPORT"),
+    ):
+        result = checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")
+        assert result["state"] == "UNVERIFIED"
+
+
+def test_identity_consistency_requires_recorded_fields_to_agree() -> None:
+    profile = EvidenceItem(
+        id=uuid.uuid4(),
+        source_type="CUSTOMER_PROFILE",
+        source_ref=SUBJECT,
+        content={"profile": {"full_name": "Synthetic Person", "date_of_birth": "1990-01-01"}},
+    )
+    passport = document("passport-comparison", "2036-09-28", kind="PASSPORT")
+    passport.content["fields"].extend(
+        [
+            {"field_key": "full_name", "value": " synthetic  person ", "value_state": "PRESENT"},
+            {"field_key": "date_of_birth", "value": "1990-01-01", "value_state": "PRESENT"},
+        ]
+    )
+    assert checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")["state"] == "PRESENT"
+    passport.content["fields"][-1]["value"] = "1991-01-01"
+    assert checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")["state"] == "UNVERIFIED"
+    resolved = EvidenceConflict(
+        status="RESOLVED",
+        field_key="date_of_birth",
+        item_a_id=profile.id,
+        item_b_id=passport.id,
+        resolution="SOURCE_CORRECTION_REQUESTED",
+    )
+    resolved_result = next(
+        row
+        for row in _checklist(facts([profile, passport]), [resolved], TODAY)
+        if row["item"] == "IDENTITY_DATA_CONSISTENCY"
+    )
+    assert resolved_result["state"] == "UNVERIFIED"
+    passport.content["fields"][-1]["value"] = "1990-01-01"
+    passport.content["fields"].append(
+        {"field_key": "full_name", "value": "Different Name", "value_state": "PRESENT"}
+    )
+    assert checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")["state"] == "UNVERIFIED"
+
+
+def test_unrelated_resolved_conflict_cannot_verify_identity() -> None:
+    passport = document("no-identity-fields", "2036-09-28", kind="PASSPORT")
+    conflict = EvidenceConflict(
+        status="RESOLVED",
+        field_key="full_name",
+        item_a_id=uuid.uuid4(),
+        item_b_id=uuid.uuid4(),
+    )
+    result = next(
+        row
+        for row in _checklist(facts([passport]), [conflict], TODAY)
+        if row["item"] == "IDENTITY_DATA_CONSISTENCY"
+    )
+    assert result["state"] == "UNVERIFIED"

@@ -100,6 +100,30 @@ def _doc_field(doc: EvidenceItem, key: str) -> dict[str, Any] | None:
     )
 
 
+def _identity_comparison(profile: EvidenceItem | None, passport: EvidenceItem | None) -> str:
+    """Compare present identity fields without asserting document authenticity."""
+    if profile is None or passport is None or evidence_content(passport).get("status") != "PARSED":
+        return "UNAVAILABLE"
+    values = evidence_content(profile).get("profile")
+    if not isinstance(values, dict):
+        return "UNAVAILABLE"
+    fields = evidence_content(passport).get("fields")
+    if not isinstance(fields, list) or not all(isinstance(field, dict) for field in fields):
+        return "UNAVAILABLE"
+    for key in ("full_name", "date_of_birth"):
+        matches = [field for field in fields if field.get("field_key") == key]
+        if len(matches) != 1 or matches[0].get("value_state") != "PRESENT":
+            return "UNAVAILABLE"
+        left, right = values.get(key), matches[0].get("value")
+        if not isinstance(left, str) or not left.strip() or not isinstance(right, str) or not right.strip():
+            return "UNAVAILABLE"
+        if key == "date_of_birth" and (_parse_date(left) is None or _parse_date(right) is None):
+            return "UNAVAILABLE"
+        if " ".join(left.split()).casefold() != " ".join(right.split()).casefold():
+            return "DIFFERENT"
+    return "MATCH"
+
+
 def _select_document(
     docs: list[EvidenceItem], kind: str, subject: str | None, *, single_subject: bool, today: date
 ) -> EvidenceItem | None:
@@ -249,7 +273,6 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
             refs,
         )
     open_c = [c for c in conflicts if c.status == "OPEN"]
-    resolved = [c for c in conflicts if c.status == "RESOLVED"]
     if open_c:
         add(
             "IDENTITY_DATA_CONSISTENCY",
@@ -257,22 +280,21 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
             "differing values between sources for: " + ", ".join(sorted({c.field_key for c in open_c})),
             sorted({f"ev:{c.item_a_id}" for c in open_c} | {f"ev:{c.item_b_id}" for c in open_c}),
         )
-    elif resolved:
+    elif _identity_comparison(profile, passport) == "MATCH":
         add(
             "IDENTITY_DATA_CONSISTENCY",
             "PRESENT",
-            "differences were resolved by an analyst with a recorded reason",
-            sorted({f"ev:{c.item_a_id}" for c in resolved} | {f"ev:{c.item_b_id}" for c in resolved}),
-        )
-    elif passport is not None and profile is not None:
-        add(
-            "IDENTITY_DATA_CONSISTENCY",
-            "PRESENT",
-            "no differing values detected between profile and documents",
-            [facts.ref(profile), facts.ref(passport)],
+            "profile and passport name and date of birth match; authenticity is not verified",
+            [facts.ref(item) for item in (profile, passport) if item is not None],
         )
     else:
-        add("IDENTITY_DATA_CONSISTENCY", "UNVERIFIED", "not enough sources to compare", [])
+        refs = [facts.ref(item) for item in (profile, passport) if item is not None]
+        add(
+            "IDENTITY_DATA_CONSISTENCY",
+            "UNVERIFIED",
+            "identity fields are unavailable or differ; review recorded conflicts",
+            refs,
+        )
     p = evidence_content(profile).get("profile") if profile else None
     p = p if isinstance(p, dict) else {}
     last = _parse_date(p.get("kyc_last_review"))
