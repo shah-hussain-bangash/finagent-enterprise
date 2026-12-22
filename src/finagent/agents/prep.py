@@ -25,6 +25,7 @@ from finagent.services.evidence_service.snapshots import (
     required_source_content_available,
     requirement_for,
     snapshot_items,
+    transaction_window_matches,
 )
 
 CHECKLIST_VERSION = "kyc-checklist-0.1-SYNTHETIC"
@@ -434,8 +435,10 @@ def prepare(
         calcs = CalcSet(disclosures=["Multiple subjects: per-subject analysis is not yet supported."])
     elif txn is None:
         calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
-    elif _marked_incomplete(txn) or not required_source_content_available(
-        "TRANSACTIONS", evidence_content(txn)
+    elif (
+        _marked_incomplete(txn)
+        or not required_source_content_available("TRANSACTIONS", evidence_content(txn))
+        or not transaction_window_matches(evidence_content(txn), alert.window_start, alert.window_end)
     ):
         calcs = CalcSet(disclosures=["Transaction evidence content is unavailable: totals are not computed."])
     elif profile is not None and (
@@ -508,9 +511,14 @@ def prepare(
             alert.subject_refs and item.source_ref not in alert.subject_refs
         ):
             continue
-        if not _marked_incomplete(item) and required_source_content_available(
+        available = not _marked_incomplete(item) and required_source_content_available(
             item.source_type, evidence_content(item)
-        ):
+        )
+        if available and item.source_type == "TRANSACTIONS":
+            available = transaction_window_matches(
+                evidence_content(item), alert.window_start, alert.window_end
+            )
+        if available:
             continue
         if any(
             g.get("code") == "SOURCE_INCOMPLETE"

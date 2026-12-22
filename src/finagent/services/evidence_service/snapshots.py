@@ -149,6 +149,11 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
             reasons = proof.get("reasons")
             if not isinstance(reasons, list) or reasons:
                 return False
+            if "pages" in proof or "cursor_completed" in proof:
+                if type(proof.get("pages")) is not int or proof["pages"] != 1:
+                    return False
+                if proof.get("cursor_completed") is not True:
+                    return False
             count_fields = ("reported_total", "unique", "fetched", "duplicates_removed")
             if any(field in proof for field in count_fields):
                 if any(type(proof.get(field)) is not int or proof[field] < 0 for field in count_fields):
@@ -162,6 +167,53 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
         transaction_ids = [item["source_transaction_id"] for item in value]
         return len(transaction_ids) == len(set(transaction_ids))
     return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
+
+
+def _aware_datetime(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+
+def transaction_window_matches(content: dict[str, Any], start: datetime, end: datetime) -> bool:
+    """Validate supplied window proof against the case; missing legacy proof is not verified."""
+    proof = content.get("completeness")
+    if not isinstance(proof, dict):
+        return True  # outer completeness validation handles malformed supplied metadata
+    keys = ("window_start", "window_end", "window_semantics")
+    if not any(key in proof for key in keys):
+        return True  # compatible legacy evidence; this does not establish coverage
+    window_start = _aware_datetime(proof.get("window_start"))
+    window_end = _aware_datetime(proof.get("window_end"))
+    if (
+        window_start is None
+        or window_end is None
+        or proof.get("window_semantics") != "[from, to)"
+        or not isinstance(start, datetime)
+        or not isinstance(end, datetime)
+        or start.tzinfo is None
+        or end.tzinfo is None
+        or start.utcoffset() is None
+        or end.utcoffset() is None
+        or start >= end
+        or window_start != start
+        or window_end != end
+    ):
+        return False
+    items = content.get("items")
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, dict):
+            return False
+        booking_time = _aware_datetime(item.get("booking_time"))
+        if booking_time is None or not start <= booking_time < end:
+            return False
+    return True
 
 
 def _incomplete_reasons(content: dict[str, Any]) -> str:
@@ -202,6 +254,10 @@ def compute_gaps(
                 continue
             content = evidence_content(item)
             unavailable_content = not required_source_content_available(source, content)
+            if not unavailable_content and source == "TRANSACTIONS":
+                unavailable_content = not transaction_window_matches(
+                    content, alert.window_start, alert.window_end
+                )
             if item.completeness == "INCOMPLETE" or unavailable_content:
                 reasons = _incomplete_reasons(content)
                 if unavailable_content:
