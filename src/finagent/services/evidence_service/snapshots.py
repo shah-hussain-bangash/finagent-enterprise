@@ -149,6 +149,14 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
             reasons = proof.get("reasons")
             if not isinstance(reasons, list) or reasons:
                 return False
+            count_fields = ("reported_total", "unique", "fetched", "duplicates_removed")
+            if any(field in proof for field in count_fields):
+                if any(type(proof.get(field)) is not int or proof[field] < 0 for field in count_fields):
+                    return False
+                if proof["reported_total"] != len(value) or proof["unique"] != len(value):
+                    return False
+                if proof["fetched"] != proof["unique"] + proof["duplicates_removed"]:
+                    return False
         if not all(_transaction_calculation_fields_available(item) for item in value):
             return False
         transaction_ids = [item["source_transaction_id"] for item in value]
