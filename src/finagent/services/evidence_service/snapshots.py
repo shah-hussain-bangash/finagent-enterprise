@@ -142,7 +142,10 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
     if source == "CUSTOMER_PROFILE":
         return isinstance(value, dict) and _profile_turnover_available(value)
     if source == "TRANSACTIONS":
-        return all(_transaction_calculation_fields_available(item) for item in value)
+        if not all(_transaction_calculation_fields_available(item) for item in value):
+            return False
+        transaction_ids = [item["source_transaction_id"] for item in value]
+        return len(transaction_ids) == len(set(transaction_ids))
     return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
 
 
