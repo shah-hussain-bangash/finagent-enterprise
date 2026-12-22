@@ -401,6 +401,10 @@ def prepare(
         calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
     elif not required_source_content_available("TRANSACTIONS", evidence_content(txn)):
         calcs = CalcSet(disclosures=["Transaction evidence content is unavailable: totals are not computed."])
+    elif profile is not None and not required_source_content_available(
+        "CUSTOMER_PROFILE", evidence_content(profile)
+    ):
+        calcs = CalcSet(disclosures=["Customer profile content is unavailable: totals are not computed."])
     else:
         calcs = compute(
             cast(list[dict[str, Any]], txn_items),
@@ -537,7 +541,9 @@ def minimized_facts(
         profile = _first(facts.items, "CUSTOMER_PROFILE", subject)
         p = (
             evidence_content(profile).get("profile")
-            if profile and len(facts.alert.subject_refs) == 1
+            if profile
+            and len(facts.alert.subject_refs) == 1
+            and required_source_content_available("CUSTOMER_PROFILE", evidence_content(profile))
             else None
         )
         p = p if isinstance(p, dict) else {}

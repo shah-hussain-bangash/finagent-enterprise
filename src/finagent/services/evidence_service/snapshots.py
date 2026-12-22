@@ -33,6 +33,7 @@ from finagent.database.models import (
     EvidenceSnapshotItem,
     OutboxEvent,
 )
+from finagent.domain.aml_calculations import fmt
 from finagent.domain.fingerprint import fingerprint
 from finagent.domain.money import Direction, Money, TxStatus
 from finagent.services.audit_service import writer as audit
@@ -103,6 +104,26 @@ def _transaction_calculation_fields_available(item: Any) -> bool:
     return True
 
 
+def _profile_turnover_available(profile: dict[str, Any]) -> bool:
+    """Check a supplied expected turnover without deciding its business meaning."""
+    turnover = profile.get("expected_monthly_turnover")
+    if turnover is None:
+        return True
+    if not isinstance(turnover, dict):
+        return False
+    try:
+        amount, currency = turnover["amount"], turnover["currency"]
+        if isinstance(amount, bool) or not isinstance(amount, (str, int, Decimal)):
+            return False
+        if not isinstance(currency, str):
+            return False
+        money = Money(str(amount), currency)
+        fmt(money.amount)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True
+
+
 def required_source_content_available(source: str, content: dict[str, Any]) -> bool:
     """Check usable source structure, not the authenticity of source data."""
     shapes = {
@@ -117,6 +138,8 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
     value = content.get(shape[0])
     if not isinstance(value, shape[1]):
         return False
+    if source == "CUSTOMER_PROFILE":
+        return isinstance(value, dict) and _profile_turnover_available(value)
     if source == "TRANSACTIONS":
         return all(_transaction_calculation_fields_available(item) for item in value)
     return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
