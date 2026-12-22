@@ -120,7 +120,9 @@ def test_multi_subject_snapshot_is_blocked_without_partial_calculations(db_url, 
     with transaction(factory) as session:
         facts = prepare(session, tenant_id, case_id, snapshot_id, make_settings())
         assert facts.blocking and facts.effective_completeness == "INCOMPLETE"
-        assert facts.calcs.values == {} and facts.checklist == [] and facts.indicators == []
+        assert facts.calcs.values == {} and facts.indicators == []
+        assert facts.checklist[0]["state"] == "UNVERIFIED"
+        assert facts.checklist[0]["refs"] == ["gap:MULTI_SUBJECT_ANALYSIS_UNSUPPORTED"]
         assert any(g["code"] == "MULTI_SUBJECT_ANALYSIS_UNSUPPORTED" for g in facts.gaps)
         assert facts.snapshot.completeness_status == "COMPLETE" and facts.snapshot.gaps == []
 

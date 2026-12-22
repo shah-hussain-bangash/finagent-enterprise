@@ -52,17 +52,29 @@ def test_multi_subject_case_never_reports_first_subject_as_complete(monkeypatch)
     assert facts.blocking
     assert facts.effective_completeness == "INCOMPLETE"
     assert facts.calcs.values == {}
-    assert facts.checklist == []
+    assert facts.checklist[0]["state"] == "UNVERIFIED"
+    assert facts.checklist[0]["refs"] == ["gap:MULTI_SUBJECT_ANALYSIS_UNSUPPORTED"]
     assert facts.indicators == []
     assert any("multiple subjects" in disclosure.lower() for disclosure in facts.calcs.disclosures)
     assert any(g["code"] == "MULTI_SUBJECT_ANALYSIS_UNSUPPORTED" for g in facts.gaps)
     assert snapshot.gaps == [] and snapshot.completeness_status == "COMPLETE"
-    from finagent.agents.providers import _aml
+    from finagent.agents.contracts import AgentOutputModel
+    from finagent.agents.providers import _aml, _kyc
+    from finagent.agents.validation import ValidationContext, validate_output
 
     minimized = prep.minimized_facts("AG-AML", facts)
     assert all(value is None for value in minimized["customer"].values())
     result = _aml({"facts": minimized, "evidence": {"known_gaps": facts.gaps}})
     assert result["status"] == "PARTIAL"
+    kyc_output = _kyc({"facts": prep.minimized_facts("AG-KYC", facts)})
+    assert kyc_output["status"] == "PARTIAL"
+    report = validate_output(
+        AgentOutputModel.model_validate(kyc_output),
+        ValidationContext(
+            evidence={}, calculations={}, citations={}, gap_codes=facts.gap_codes, blocking_gaps=True
+        ),
+    )
+    assert report.status == "PARTIAL" and report.accepted and not report.rejected
     assert not any(finding["claim_type"] == "DETERMINISTIC_RESULT" for finding in result["findings"])
 
 

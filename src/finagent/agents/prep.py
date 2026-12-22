@@ -82,6 +82,10 @@ def _first(items: list[EvidenceItem], source_type: str, ref: str | None = None) 
     )
 
 
+def _marked_incomplete(item: EvidenceItem | None) -> bool:
+    return item is not None and getattr(item, "completeness", None) == "INCOMPLETE"
+
+
 def _parse_date(value: Any) -> date | None:
     try:
         return date.fromisoformat(str(value))
@@ -430,10 +434,13 @@ def prepare(
         calcs = CalcSet(disclosures=["Multiple subjects: per-subject analysis is not yet supported."])
     elif txn is None:
         calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
-    elif not required_source_content_available("TRANSACTIONS", evidence_content(txn)):
+    elif _marked_incomplete(txn) or not required_source_content_available(
+        "TRANSACTIONS", evidence_content(txn)
+    ):
         calcs = CalcSet(disclosures=["Transaction evidence content is unavailable: totals are not computed."])
-    elif profile is not None and not required_source_content_available(
-        "CUSTOMER_PROFILE", evidence_content(profile)
+    elif profile is not None and (
+        _marked_incomplete(profile)
+        or not required_source_content_available("CUSTOMER_PROFILE", evidence_content(profile))
     ):
         calcs = CalcSet(disclosures=["Customer profile content is unavailable: totals are not computed."])
     else:
@@ -501,7 +508,9 @@ def prepare(
             alert.subject_refs and item.source_ref not in alert.subject_refs
         ):
             continue
-        if required_source_content_available(item.source_type, evidence_content(item)):
+        if not _marked_incomplete(item) and required_source_content_available(
+            item.source_type, evidence_content(item)
+        ):
             continue
         if any(
             g.get("code") == "SOURCE_INCOMPLETE"
@@ -517,7 +526,7 @@ def prepare(
                 "severity": "BLOCKING",
                 "source_type": item.source_type,
                 "source_ref": item.source_ref,
-                "detail": f"{item.source_type} evidence content is unavailable",
+                "detail": f"{item.source_type} source is incomplete or evidence content is unavailable",
             }
         )
     conflicts = list(
@@ -529,7 +538,28 @@ def prepare(
             )
         )
     )
-    facts.checklist = [] if multi_subject else _checklist(facts, conflicts, datetime.now(UTC).date())
+    kyc_sources = ("CUSTOMER_PROFILE", "KYC_DOCUMENT_LIST", "SANCTIONS_SUMMARY")
+    incomplete_kyc = any(_marked_incomplete(_first(items, source, subject)) for source in kyc_sources)
+    if multi_subject:
+        facts.checklist = [
+            {
+                "item": "EVIDENCE_COMPLETENESS",
+                "state": "UNVERIFIED",
+                "detail": "KYC checklist withheld because per-subject analysis is unsupported",
+                "refs": ["gap:MULTI_SUBJECT_ANALYSIS_UNSUPPORTED"],
+            }
+        ]
+    elif incomplete_kyc:
+        facts.checklist = [
+            {
+                "item": "EVIDENCE_COMPLETENESS",
+                "state": "UNVERIFIED",
+                "detail": "KYC checklist withheld because a required source is incomplete",
+                "refs": ["gap:SOURCE_INCOMPLETE"],
+            }
+        ]
+    else:
+        facts.checklist = _checklist(facts, conflicts, datetime.now(UTC).date())
     facts.indicators = _indicators(calcs, threshold, settings) if txn is not None and calcs.values else []
     facts.documents = [
         {
@@ -588,6 +618,7 @@ def minimized_facts(
             evidence_content(profile).get("profile")
             if profile
             and len(facts.alert.subject_refs) == 1
+            and not _marked_incomplete(profile)
             and required_source_content_available("CUSTOMER_PROFILE", evidence_content(profile))
             else None
         )
