@@ -278,6 +278,13 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
     last = _parse_date(p.get("kyc_last_review"))
     if profile is None:
         add("KYC_REVIEW_CURRENT", "MISSING", "customer profile not retrieved", [])
+    elif p.get("kyc_status") == "CURRENT" and last is not None and last > today:
+        add(
+            "KYC_REVIEW_CURRENT",
+            "UNVERIFIED",
+            f"last KYC review date {last.isoformat()} is after the review date",
+            [facts.ref(profile)],
+        )
     elif p.get("kyc_status") == "CURRENT" and last is not None and (today - last).days <= KYC_REVIEW_MAX_DAYS:
         add(
             "KYC_REVIEW_CURRENT",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from itertools import permutations
 from typing import Any
 
@@ -195,3 +195,25 @@ def test_open_identity_conflict_is_preserved_after_document_selection() -> None:
     result = next(row for row in rows if row["item"] == "IDENTITY_DATA_CONSISTENCY")
     assert result["state"] == "CONFLICTING"
     assert f"ev:{clean.id}" in result["refs"]
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "expected_state"),
+    [(-1, "UNVERIFIED"), (0, "PRESENT"), (365, "PRESENT"), (366, "MISSING")],
+)
+def test_kyc_review_date_must_not_be_in_the_future(days_ago: int, expected_state: str) -> None:
+    profile = EvidenceItem(
+        id=uuid.uuid4(),
+        source_type="CUSTOMER_PROFILE",
+        source_ref=SUBJECT,
+        content={
+            "profile": {
+                "kyc_status": "CURRENT",
+                "kyc_last_review": (TODAY - timedelta(days=days_ago)).isoformat(),
+            }
+        },
+    )
+    result = checklist_item(facts([profile]), "KYC_REVIEW_CURRENT")
+    assert result["state"] == expected_state
+    if days_ago < 0:
+        assert "future" in result["detail"].lower() or "after" in result["detail"].lower()
