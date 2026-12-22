@@ -332,6 +332,13 @@
   replace: "                if False:"
   tests: [tests/unit/test_transaction_duplicate_completeness.py::test_conflicting_duplicate_is_incomplete_but_identical_replay_is_complete]
 
+- id: restore-server-identity-required
+  control: restore refuses an unverified host server before creating the target
+  file: scripts/backup_restore.py
+  find: '    _verify_same_server(port)'
+  replace: '    pass  # synthetic mutation disables target verification'
+  tests: [tests/unit/test_backup_restore_safety.py::test_restore_refuses_unverified_server_before_creating_target]
+
 - id: restore-must-not-drop-target
   control: restore never deletes an existing target database
   file: scripts/backup_restore.py

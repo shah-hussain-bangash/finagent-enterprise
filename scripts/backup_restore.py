@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,68 @@ def backup() -> Path:
     return out
 
 
+def _verify_same_server(port: str) -> None:
+    """Fail closed unless the Compose connection sees the held host session.
+
+    This detects static configuration mistakes; it does not prevent the host
+    endpoint changing after this check or authenticate a hostile local server.
+    """
+    if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+        raise SystemExit("invalid local PostgreSQL port; no database was created")
+
+    import psycopg
+
+    marker = "finagent-restore-" + uuid.uuid4().hex
+    try:
+        with (
+            psycopg.connect(
+                host="127.0.0.1",
+                port=int(port),
+                dbname="postgres",
+                user="finagent",
+                password="finagent",
+                application_name=marker,
+                connect_timeout=5,
+                autocommit=True,
+            ) as connection,
+            connection.cursor() as cursor,
+        ):
+            cursor.execute("SELECT pg_backend_pid()")
+            row = cursor.fetchone()
+            if row is None:
+                raise SystemExit("could not verify PostgreSQL server; no database was created")
+            pid = int(row[0])
+            query = (
+                "SELECT count(*) FROM pg_stat_activity "  # noqa: S608 - generated UUID and integer PID
+                f"WHERE pid = {pid} AND application_name = '{marker}' "
+                "AND usename = current_user AND datname = current_database()"
+            )
+            result = subprocess.run(  # noqa: S603 - fixed argv and generated marker
+                [
+                    *DOCKER,
+                    "psql",
+                    "-U",
+                    "finagent",
+                    "-d",
+                    "postgres",
+                    "-Atq",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-c",
+                    query,
+                ],
+                check=True,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+    except (psycopg.Error, OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise SystemExit("could not verify PostgreSQL server; no database was created") from exc
+    if result.stdout.strip() != "1":
+        raise SystemExit("host and Compose PostgreSQL servers differ; no database was created")
+
+
 def restore(dump: Path, target: str) -> None:
     if target in ("finagent", "postgres", "finagent_test") or not re.fullmatch(
         r"[A-Za-z_][A-Za-z0-9_]{0,62}", target
@@ -51,6 +114,8 @@ def restore(dump: Path, target: str) -> None:
         raise SystemExit("refusing this target; choose a NEW database name (letters, digits, underscore)")
     if not dump.is_file():
         raise SystemExit("backup file is not available; no database was created")
+    port = os.environ.get("FINAGENT_PG_HOST_PORT", "5432")
+    _verify_same_server(port)
     psql = [*DOCKER, "psql", "-U", "finagent", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c"]
     # CREATE fails atomically if the target exists; never delete an existing database.
     _run([*psql, f'CREATE DATABASE "{target}" OWNER finagent'])
@@ -60,7 +125,6 @@ def restore(dump: Path, target: str) -> None:
                 [*DOCKER, "pg_restore", "-U", "finagent", "-d", target, "--no-owner", "--exit-on-error"],
                 stdin=fh,
             )
-        port = os.environ.get("FINAGENT_PG_HOST_PORT", "5432")
         url = f"postgresql+psycopg://finagent:finagent@127.0.0.1:{port}/{target}"
         env = {**os.environ, "FINAGENT_MIGRATION_DATABASE_URL": url, "FINAGENT_DATABASE_URL": url}
         _run([sys.executable, "-m", "alembic", "upgrade", "head"], env=env)

@@ -67,6 +67,7 @@ def test_restore_stops_on_sql_error_and_warns_about_new_target(
     dump.write_bytes(b"synthetic archive")
     failure = subprocess.CalledProcessError(1, "pg_restore")
     with (
+        patch.object(backup_restore, "_verify_same_server"),
         patch.object(backup_restore, "_run", side_effect=[None, failure]) as run,
         pytest.raises(subprocess.CalledProcessError),
     ):
@@ -81,6 +82,7 @@ def test_restore_stops_on_sql_error_and_warns_about_new_target(
 def test_existing_target_is_never_dropped_or_restored() -> None:
     with (
         patch.object(Path, "is_file", return_value=True),
+        patch.object(backup_restore, "_verify_same_server"),
         patch.object(backup_restore, "_run", side_effect=subprocess.CalledProcessError(1, "psql")) as run,
         pytest.raises(subprocess.CalledProcessError),
     ):
@@ -105,3 +107,42 @@ def test_missing_backup_does_not_create_database() -> None:
     ):
         backup_restore.restore(Path("missing.dump"), "new_target")
     run.assert_not_called()
+
+
+def test_restore_refuses_unverified_server_before_creating_target(tmp_path: Path) -> None:
+    dump = tmp_path / "synthetic.dump"
+    dump.write_bytes(b"synthetic archive")
+    with (
+        patch.object(
+            backup_restore, "_verify_same_server", create=True, side_effect=SystemExit("server mismatch")
+        ),
+        patch.object(
+            backup_restore, "_run", side_effect=AssertionError("database creation was attempted")
+        ) as run,
+        pytest.raises(SystemExit, match="server mismatch"),
+    ):
+        backup_restore.restore(dump, "synthetic_target")
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("port", ["", "0", "65536", "-1", "1x", "\uff11\uff12\uff13"])
+def test_server_verification_rejects_invalid_port_without_running_commands(port: str) -> None:
+    with patch.object(backup_restore.subprocess, "run") as run, pytest.raises(SystemExit, match="port"):
+        backup_restore._verify_same_server(port)
+    run.assert_not_called()
+
+
+def test_server_verification_fails_closed_on_timeout() -> None:
+    from unittest.mock import MagicMock
+
+    connection = MagicMock()
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (123,)
+    with (
+        patch("psycopg.connect") as connect,
+        patch.object(backup_restore.subprocess, "run", side_effect=subprocess.TimeoutExpired("psql", 10)),
+        pytest.raises(SystemExit, match="could not verify"),
+    ):
+        connect.return_value.__enter__.return_value = connection
+        backup_restore._verify_same_server("5432")
+    cursor.execute.assert_called_once_with("SELECT pg_backend_pid()")

@@ -59,7 +59,11 @@ rollbacks, larger workloads, and recovery in the target environment remain unver
 
 `python scripts/backup_restore.py restore var/backups/<file>.dump --target finagent_restore_check`
 restores into a NEW database (never over the live one), then runs `alembic upgrade head` and the
-audit hash-chain check. Before granting access to a restored copy, re-apply deletions and legal holds
+audit hash-chain check. The local helper checks that its host-port connection and Compose connection
+observe the same held PostgreSQL session before creating the target. A mismatch or inability to verify
+stops the restore before target creation. This detects a static configuration error only: it does not
+prevent a server or port mapping changing after the check, authenticate a hostile local server, or
+replace operator control of the isolated restore environment. Before granting access to a restored copy, re-apply deletions and legal holds
 recorded after the backup time (DIR-035, SPR-025). Verify `legal_holds` and `retention_rules`
 against the authoritative current system. Document-content retention execution is blocked regardless
 of the execution setting; evidence-payload execution is disabled by default. Case-note deletion is not implemented. Restoring a database
