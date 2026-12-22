@@ -142,11 +142,30 @@ def required_source_content_available(source: str, content: dict[str, Any]) -> b
     if source == "CUSTOMER_PROFILE":
         return isinstance(value, dict) and _profile_turnover_available(value)
     if source == "TRANSACTIONS":
+        if "completeness" in content:
+            proof = content["completeness"]
+            if not isinstance(proof, dict) or proof.get("status") != "COMPLETE":
+                return False
+            reasons = proof.get("reasons")
+            if not isinstance(reasons, list) or reasons:
+                return False
         if not all(_transaction_calculation_fields_available(item) for item in value):
             return False
         transaction_ids = [item["source_transaction_id"] for item in value]
         return len(transaction_ids) == len(set(transaction_ids))
     return not isinstance(value, list) or all(isinstance(item, dict) for item in value)
+
+
+def _incomplete_reasons(content: dict[str, Any]) -> str:
+    if "completeness" not in content:
+        return "unspecified"
+    proof = content["completeness"]
+    if not isinstance(proof, dict):
+        return "invalid_completeness_metadata"
+    reasons = proof.get("reasons", [])
+    if not isinstance(reasons, list) or not all(isinstance(reason, str) for reason in reasons):
+        return "invalid_completeness_metadata"
+    return ",".join(reasons) or "unspecified"
 
 
 def compute_gaps(
@@ -176,7 +195,7 @@ def compute_gaps(
             content = evidence_content(item)
             unavailable_content = not required_source_content_available(source, content)
             if item.completeness == "INCOMPLETE" or unavailable_content:
-                reasons = ",".join(content.get("completeness", {}).get("reasons", [])) or "unspecified"
+                reasons = _incomplete_reasons(content)
                 if unavailable_content:
                     reasons = f"{reasons},source_content_unavailable"
                 gaps.append(
