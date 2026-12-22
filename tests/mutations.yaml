@@ -566,6 +566,20 @@
   replace: "    if False:"
   tests: [tests/integration/test_agents.py::test_future_capability_fails_closed_without_any_call]
 
+- id: multi-subject-snapshot-block
+  control: multi-subject investigations do not pass snapshot assessment without per-subject support
+  file: src/finagent/services/evidence_service/snapshots.py
+  find: '    if len(alert.subject_refs) > 1:'
+  replace: '    if False:  # synthetic mutation'
+  tests: [tests/unit/test_multi_subject_calculation_scope.py::test_multi_subject_snapshot_assessment_creates_blocking_gap]
+
+- id: multi-subject-analysis-block
+  control: incomplete multi-subject analysis cannot expose a first-subject total as complete
+  file: src/finagent/agents/prep.py
+  find: '    multi_subject = len(alert.subject_refs) > 1'
+  replace: '    multi_subject = False  # synthetic mutation'
+  tests: [tests/unit/test_multi_subject_calculation_scope.py::test_multi_subject_case_never_reports_first_subject_as_complete]
+
 - id: context-minimization
   control: AML capability context excludes name/DOB/nationality (prompt §11, AER-027)
   file: src/finagent/agents/prep.py

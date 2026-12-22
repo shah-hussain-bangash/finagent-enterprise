@@ -250,6 +250,8 @@ Record the exact commit, environment, command, results, skips and artifacts for 
 
 ## Current priorities
 
+Multi-subject cases are marked incomplete during agent preparation. Per-subject calculations and KYC checklists are withheld until multi-subject analysis is implemented; the existing snapshot record is not rewritten.
+
 Finish a coherent analyst and reviewer UI; validate keyboard, screen-reader, responsive and realistic-volume journeys; strengthen reproducible documentation and evidence; establish independent AI and security evaluation; verify approved integrations and recovery in a target environment; and obtain accountable institutional decisions before claiming production readiness.
 
 ## Historical development-branch evidence

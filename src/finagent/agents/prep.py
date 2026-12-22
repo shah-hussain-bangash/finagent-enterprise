@@ -394,7 +394,10 @@ def prepare(
     threshold = threshold_of(settings)
     profile_data = evidence_content(profile).get("profile") if profile else None
     txn_items = evidence_content(txn).get("items") if txn is not None else None
-    if txn is None:
+    multi_subject = len(alert.subject_refs) > 1
+    if multi_subject:
+        calcs = CalcSet(disclosures=["Multiple subjects: per-subject analysis is not yet supported."])
+    elif txn is None:
         calcs = CalcSet(disclosures=["No transaction evidence in the snapshot: totals are not computed."])
     elif not required_source_content_available("TRANSACTIONS", evidence_content(txn)):
         calcs = CalcSet(disclosures=["Transaction evidence content is unavailable: totals are not computed."])
@@ -409,6 +412,19 @@ def prepare(
             else None,
         )
     facts = CaseFacts(tenant_id, case, alert, snapshot, items, calcs)
+    if multi_subject and not any(
+        g.get("code") == "MULTI_SUBJECT_ANALYSIS_UNSUPPORTED" and g.get("severity") == "BLOCKING"
+        for g in snapshot.gaps
+    ):
+        facts.runtime_gaps.append(
+            {
+                "code": "MULTI_SUBJECT_ANALYSIS_UNSUPPORTED",
+                "severity": "BLOCKING",
+                "source_type": "TRANSACTIONS",
+                "source_ref": None,
+                "detail": "Multiple subjects require per-subject analysis, which is not yet supported.",
+            }
+        )
     required_sources = requirement_for(alert.alert_type).sources
     for subject_ref in alert.subject_refs:
         for source_type in required_sources:
@@ -464,7 +480,7 @@ def prepare(
             )
         )
     )
-    facts.checklist = _checklist(facts, conflicts, datetime.now(UTC).date())
+    facts.checklist = [] if multi_subject else _checklist(facts, conflicts, datetime.now(UTC).date())
     facts.indicators = _indicators(calcs, threshold, settings) if txn is not None and calcs.values else []
     facts.documents = [
         {
@@ -519,7 +535,11 @@ def minimized_facts(
     if capability_id == "AG-AML":
         subject = facts.alert.subject_refs[0] if facts.alert.subject_refs else None
         profile = _first(facts.items, "CUSTOMER_PROFILE", subject)
-        p = evidence_content(profile).get("profile") if profile else None
+        p = (
+            evidence_content(profile).get("profile")
+            if profile and len(facts.alert.subject_refs) == 1
+            else None
+        )
         p = p if isinstance(p, dict) else {}
         return {
             "calculations": facts.calcs.as_dict(),

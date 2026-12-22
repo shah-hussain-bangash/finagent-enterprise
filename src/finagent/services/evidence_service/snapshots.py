@@ -95,6 +95,16 @@ def compute_gaps(
 ) -> list[dict[str, Any]]:
     req = requirement_for(alert.alert_type)
     gaps: list[dict[str, Any]] = []
+    if len(alert.subject_refs) > 1:
+        gaps.append(
+            _gap(
+                "MULTI_SUBJECT_ANALYSIS_UNSUPPORTED",
+                BLOCKING,
+                "TRANSACTIONS",
+                None,
+                "Multiple subjects require per-subject analysis, which is not yet supported.",
+            )
+        )
     by_key = {(i.source_type, i.source_ref): i for i in items}
     for subject in alert.subject_refs:
         for source in req.sources:
