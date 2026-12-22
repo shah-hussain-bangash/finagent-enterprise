@@ -239,7 +239,7 @@ def _aml(inp: Mapping[str, object]) -> dict[str, object]:
     blocking = [gap for gap in gaps if gap.get("severity") == "BLOCKING"]
 
     for gap in gaps:
-        if gap.get("source_type") in ("TRANSACTIONS", "CUSTOMER_PROFILE"):
+        if gap.get("source_type") in ("TRANSACTIONS", "CUSTOMER_PROFILE", "CALCULATION"):
             findings.append(
                 {
                     "claim_id": f"aml-gap-{gap['code']}"[:64],

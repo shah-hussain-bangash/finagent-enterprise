@@ -14,7 +14,15 @@ from datetime import datetime
 from decimal import Decimal, Inexact, getcontext, localcontext
 from typing import Any
 
-from finagent.domain.money import Direction, Money, Txn, TxStatus, exact_add, posted_credit_totals
+from finagent.domain.money import (
+    CalculationLimitError,
+    Direction,
+    Money,
+    Txn,
+    TxStatus,
+    exact_add,
+    posted_credit_totals,
+)
 
 RULE_VERSION = "aml-calcs-0.5-SYNTHETIC"
 
@@ -23,9 +31,9 @@ def fmt(amount: Decimal) -> str:
     """Use at least two decimal places without discarding meaningful fractions."""
     exponent = amount.as_tuple().exponent
     if not isinstance(exponent, int) or exponent < -18:
-        raise ValueError("amount must be finite with no more than 18 fractional digits")
+        raise CalculationLimitError("amount must be finite with no more than 18 fractional digits")
     if not amount.is_zero() and amount.adjusted() >= getcontext().prec:
-        raise ValueError("amount exceeds the supported decimal precision")
+        raise CalculationLimitError("amount exceeds the supported decimal precision")
     if amount.is_zero():
         return "-0.00" if amount.is_signed() else "0.00"
     text = format(amount, "f")
@@ -46,7 +54,7 @@ def _ratio_half_even(numerator: Decimal, denominator: Decimal) -> str:
     if 2 * remainder > divisor or (2 * remainder == divisor and quotient % 2):
         quotient += 1
     if len(str(quotient)) > getcontext().prec:
-        raise ValueError("turnover ratio exceeds the supported decimal precision")
+        raise CalculationLimitError("turnover ratio exceeds the supported decimal precision")
     sign = "-" if numerator.is_signed() else ""
     return f"{sign}{quotient // 100}.{quotient % 100:02d}"
 
@@ -157,7 +165,7 @@ def compute(
             context.traps[Inexact] = True
             low = threshold.amount * (1 - threshold.band_pct / 100)
     except Inexact as exc:
-        raise ValueError("threshold band exceeds the supported decimal precision") from exc
+        raise CalculationLimitError("threshold band exceeds the supported decimal precision") from exc
     band = [
         t
         for t in items

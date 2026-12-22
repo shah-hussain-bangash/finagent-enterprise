@@ -91,7 +91,8 @@ def _transaction_calculation_fields_available(item: Any) -> bool:
             return False
         if not isinstance(currency, str):
             return False
-        Money(str(amount), currency)
+        money = Money(str(amount), currency)
+        fmt(money.amount)
         Direction(item["direction"])
         TxStatus(item["status"])
         value_date = item["value_date"]

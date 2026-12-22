@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from finagent.core.config import Settings
 from finagent.database.models import Alert, Case, EvidenceConflict, EvidenceItem, EvidenceSnapshot
 from finagent.domain.aml_calculations import CalcSet, Threshold, compute
+from finagent.domain.money import CalculationLimitError
 from finagent.services.evidence_service.items import evidence_content
 from finagent.services.evidence_service.snapshots import (
     required_source_content_available,
@@ -395,6 +396,7 @@ def prepare(
     profile_data = evidence_content(profile).get("profile") if profile else None
     txn_items = evidence_content(txn).get("items") if txn is not None else None
     multi_subject = len(alert.subject_refs) > 1
+    calculation_limited = False
     if multi_subject:
         calcs = CalcSet(disclosures=["Multiple subjects: per-subject analysis is not yet supported."])
     elif txn is None:
@@ -406,16 +408,30 @@ def prepare(
     ):
         calcs = CalcSet(disclosures=["Customer profile content is unavailable: totals are not computed."])
     else:
-        calcs = compute(
-            cast(list[dict[str, Any]], txn_items),
-            threshold=threshold,
-            window_start=alert.window_start,
-            window_end=alert.window_end,
-            expected_turnover=profile_data.get("expected_monthly_turnover")
-            if isinstance(profile_data, dict)
-            else None,
-        )
+        try:
+            calcs = compute(
+                cast(list[dict[str, Any]], txn_items),
+                threshold=threshold,
+                window_start=alert.window_start,
+                window_end=alert.window_end,
+                expected_turnover=profile_data.get("expected_monthly_turnover")
+                if isinstance(profile_data, dict)
+                else None,
+            )
+        except CalculationLimitError:
+            calculation_limited = True
+            calcs = CalcSet(disclosures=["Calculations exceed supported precision and were not computed."])
     facts = CaseFacts(tenant_id, case, alert, snapshot, items, calcs)
+    if calculation_limited:
+        facts.runtime_gaps.append(
+            {
+                "code": "CALCULATION_UNAVAILABLE",
+                "severity": "BLOCKING",
+                "source_type": "CALCULATION",
+                "source_ref": subject,
+                "detail": "Calculations exceed supported precision and require review.",
+            }
+        )
     if multi_subject and not any(
         g.get("code") == "MULTI_SUBJECT_ANALYSIS_UNSUPPORTED" and g.get("severity") == "BLOCKING"
         for g in snapshot.gaps

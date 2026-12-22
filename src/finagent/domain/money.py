@@ -15,6 +15,10 @@ from enum import StrEnum
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
 
+class CalculationLimitError(ValueError):
+    """A calculation cannot be represented without exceeding supported precision."""
+
+
 def exact_add(left: Decimal, right: Decimal) -> Decimal:
     """Fail rather than silently round a monetary sum under the active Decimal precision."""
     try:
@@ -22,7 +26,7 @@ def exact_add(left: Decimal, right: Decimal) -> Decimal:
             context.traps[Inexact] = True
             return left + right
     except Inexact as exc:
-        raise ValueError("monetary sum exceeds the supported decimal precision") from exc
+        raise CalculationLimitError("monetary sum exceeds the supported decimal precision") from exc
 
 
 class Money:
