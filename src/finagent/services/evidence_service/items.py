@@ -51,6 +51,29 @@ def evidence_content(item: EvidenceItem) -> dict[str, Any]:
     return {} if content is None else content
 
 
+def document_fields(content: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Return stored field records, or None when their structure is malformed."""
+    fields = content.get("fields", [])
+    if not isinstance(fields, list):
+        return None
+    states = {"PRESENT", "MISSING", "UNKNOWN", "WITHHELD", "NOT_APPLICABLE", "EXTRACTION_FAILED"}
+    statuses = {"VALID", "INVALID_FORMAT", "UNVERIFIED", "CONFLICTING", "MISSING"}
+    for field in fields:
+        if not isinstance(field, dict):
+            return None
+        key, state, status = field.get("field_key"), field.get("value_state"), field.get("validation_status")
+        if not isinstance(key, str) or not key.strip():
+            return None
+        if not isinstance(state, str) or state not in states:
+            return None
+        if not isinstance(status, str) or status not in statuses:
+            return None
+        value = field.get("value")
+        if state == "PRESENT" and (not isinstance(value, str) or not value.strip()):
+            return None
+    return fields
+
+
 def hydrate_evidence_payloads(
     session: Session,
     items: list[EvidenceItem],

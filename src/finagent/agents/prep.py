@@ -20,7 +20,7 @@ from finagent.core.config import Settings
 from finagent.database.models import Alert, Case, EvidenceConflict, EvidenceItem, EvidenceSnapshot
 from finagent.domain.aml_calculations import CalcSet, Threshold, compute
 from finagent.domain.money import CalculationLimitError
-from finagent.services.evidence_service.items import evidence_content
+from finagent.services.evidence_service.items import document_fields, evidence_content
 from finagent.services.evidence_service.snapshots import (
     required_source_content_available,
     requirement_for,
@@ -99,7 +99,7 @@ def _doc_field(doc: EvidenceItem, key: str) -> dict[str, Any] | None:
     return next(
         (
             f
-            for f in evidence_content(doc).get("fields", [])
+            for f in document_fields(evidence_content(doc)) or []
             if f.get("field_key") == key and f.get("value_state") == "PRESENT"
         ),
         None,
@@ -113,8 +113,8 @@ def _identity_comparison(profile: EvidenceItem | None, passport: EvidenceItem | 
     values = evidence_content(profile).get("profile")
     if not isinstance(values, dict):
         return "UNAVAILABLE"
-    fields = evidence_content(passport).get("fields")
-    if not isinstance(fields, list) or not all(isinstance(field, dict) for field in fields):
+    fields = document_fields(evidence_content(passport))
+    if fields is None:
         return "UNAVAILABLE"
     for key in ("full_name", "date_of_birth"):
         matches = [field for field in fields if field.get("field_key") == key]
@@ -558,6 +558,23 @@ def prepare(
                 "detail": f"{item.source_type} source is incomplete or evidence content is unavailable",
             }
         )
+    for item in items:
+        if item.source_type != "DOCUMENT_EXTRACTION" or document_fields(evidence_content(item)) is not None:
+            continue
+        if any(
+            g.get("code") == "DOCUMENT_FIELDS_UNAVAILABLE" and g.get("source_ref") == item.source_ref
+            for g in snapshot.gaps
+        ):
+            continue
+        facts.runtime_gaps.append(
+            {
+                "code": "DOCUMENT_FIELDS_UNAVAILABLE",
+                "severity": "REVIEW",
+                "source_type": "DOCUMENT_EXTRACTION",
+                "source_ref": item.source_ref,
+                "detail": "Saved document field records are unavailable or malformed; review is required.",
+            }
+        )
     conflicts = list(
         session.scalars(
             select(EvidenceConflict).where(
@@ -605,6 +622,7 @@ def prepare(
                 None,
             ),
             "status": evidence_content(d).get("status"),
+            "fields_available": document_fields(evidence_content(d)) is not None,
             "fields": [
                 {
                     k: f.get(k)
@@ -618,7 +636,7 @@ def prepare(
                         "origin",
                     )
                 }
-                for f in evidence_content(d).get("fields", [])
+                for f in document_fields(evidence_content(d)) or []
                 if not str(f.get("field_key", "")).startswith(
                     "transaction."
                 )  # statement rows stay in evidence

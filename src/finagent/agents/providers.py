@@ -369,6 +369,7 @@ class _DocumentItem(TypedDict):
     document_type: str
     evidence_ref: str
     fields: NotRequired[list[_DocumentField]]
+    fields_available: NotRequired[bool]
     kyc_selection: NotRequired[str | None]
 
 
@@ -383,6 +384,21 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
 
     for document in facts.get("documents", []):
         document_type = document["document_type"]
+
+        if document.get("fields_available") is False:
+            text = f"{document_type} saved field records are unavailable or malformed."
+            missing.append(text)
+            evidence_id = document["evidence_ref"].removeprefix("ev:")
+            findings.append(
+                {
+                    "claim_id": f"doc-{evidence_id}-fields-unavailable"[:64],
+                    "claim_type": "GAP",
+                    "claim": text,
+                    "support_status": "NOT_APPLICABLE",
+                    "evidence_refs": [document["evidence_ref"]],
+                }
+            )
+            continue
 
         for item in document.get("fields", []):
             page = item.get("page")

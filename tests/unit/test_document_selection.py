@@ -244,8 +244,18 @@ def test_identity_consistency_requires_recorded_fields_to_agree() -> None:
     passport = document("passport-comparison", "2036-09-28", kind="PASSPORT")
     passport.content["fields"].extend(
         [
-            {"field_key": "full_name", "value": " synthetic  person ", "value_state": "PRESENT"},
-            {"field_key": "date_of_birth", "value": "1990-01-01", "value_state": "PRESENT"},
+            {
+                "field_key": "full_name",
+                "value": " synthetic  person ",
+                "value_state": "PRESENT",
+                "validation_status": "UNVERIFIED",
+            },
+            {
+                "field_key": "date_of_birth",
+                "value": "1990-01-01",
+                "value_state": "PRESENT",
+                "validation_status": "VALID",
+            },
         ]
     )
     assert checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")["state"] == "PRESENT"
@@ -266,7 +276,12 @@ def test_identity_consistency_requires_recorded_fields_to_agree() -> None:
     assert resolved_result["state"] == "UNVERIFIED"
     passport.content["fields"][-1]["value"] = "1990-01-01"
     passport.content["fields"].append(
-        {"field_key": "full_name", "value": "Different Name", "value_state": "PRESENT"}
+        {
+            "field_key": "full_name",
+            "value": "Different Name",
+            "value_state": "PRESENT",
+            "validation_status": "UNVERIFIED",
+        }
     )
     assert checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")["state"] == "UNVERIFIED"
 

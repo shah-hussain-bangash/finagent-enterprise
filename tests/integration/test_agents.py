@@ -85,6 +85,49 @@ def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) ->
     assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
 
 
+def test_malformed_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) -> None:
+    from finagent.agents.providers import RESPONDERS
+
+    facts = prep.facts()
+    scope, _provider = prep.scope()
+    detail = "Saved document field records are unavailable or malformed; review is required."
+    facts.snapshot.gaps = [
+        *facts.snapshot.gaps,
+        {
+            "code": "DOCUMENT_FIELDS_UNAVAILABLE",
+            "severity": "REVIEW",
+            "source_type": "DOCUMENT_EXTRACTION",
+            "source_ref": "synthetic",
+            "detail": detail,
+        },
+    ]
+    document_responder = RESPONDERS["CAP-DOCUMENT"]
+
+    def omit_document_gap(inp: Any) -> dict[str, Any]:
+        output = document_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["findings"] = [f for f in output["findings"] if f["claim_type"] != "GAP"]
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "CAP-DOCUMENT", omit_document_gap)
+    document = run_simple("CAP-DOCUMENT", facts, scope)
+    assert document.status == "PARTIAL" and detail in document.limitations["missing_evidence"]
+    kyc = run_simple("AG-KYC", facts, scope)
+    kyc.status = "SUCCEEDED"
+    report_responder = RESPONDERS["AG-REPORT"]
+
+    def omit_report_gap(inp: Any) -> dict[str, Any]:
+        output = report_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "AG-REPORT", omit_report_gap)
+    report = run_report(facts, scope, [kyc])
+    assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
+
+
 @pytest.mark.req(
     "AER-005",
     "AER-006",

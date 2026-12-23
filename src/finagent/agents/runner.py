@@ -329,12 +329,14 @@ def _finish(
         JsonDict,
         output.limitations.model_dump(),
     )
-    if cap_id == "AG-AML" and report.passed:
-        window_limits = [
-            str(gap["detail"]) for gap in facts.gaps if gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
-        ]
+    required_code = {
+        "AG-AML": "TRANSACTION_WINDOW_UNVERIFIED",
+        "CAP-DOCUMENT": "DOCUMENT_FIELDS_UNAVAILABLE",
+    }.get(cap_id)
+    if required_code is not None and report.passed:
+        required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") == required_code]
         current_missing = cast(list[str], limitations["missing_evidence"])
-        limitations["missing_evidence"] = list(dict.fromkeys([*window_limits, *current_missing]))[:50]
+        limitations["missing_evidence"] = list(dict.fromkeys([*required_limits, *current_missing]))[:50]
 
     stored: JsonDict = {
         "findings": report.accepted,
@@ -433,13 +435,17 @@ def run_simple(
     extra: set[Decimal] = facts.checklist_numbers if cap_id == "AG-KYC" else set()
 
     report = validate_output(output, _ctx(facts, extra=extra))
+    required_code = {
+        "AG-AML": "TRANSACTION_WINDOW_UNVERIFIED",
+        "CAP-DOCUMENT": "DOCUMENT_FIELDS_UNAVAILABLE",
+    }.get(cap_id)
     if (
-        cap_id == "AG-AML"
+        required_code is not None
         and report.status == "SUCCEEDED"
-        and any(gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED" for gap in facts.gaps)
+        and any(gap.get("code") == required_code for gap in facts.gaps)
     ):
         report.status = "PARTIAL"
-        report.notes.append("Status downgraded to PARTIAL: transaction window coverage is unverified.")
+        report.notes.append(f"Status downgraded to PARTIAL: {required_code} requires review.")
 
     return _finish(
         cap_id,
@@ -593,15 +599,10 @@ def run_report(
                 "capability_id": upstream_result.capability_id,
             }
 
-    window_limits = [
-        str(gap["detail"]) for gap in facts.gaps if gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
-    ]
+    required_codes = {"TRANSACTION_WINDOW_UNVERIFIED", "DOCUMENT_FIELDS_UNAVAILABLE"}
+    required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]
     missing: list[str] = [str(gap["detail"]) for gap in facts.runtime_gaps]
-    missing += [
-        str(gap["detail"])
-        for gap in facts.snapshot.gaps
-        if gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
-    ]
+    missing += [str(gap["detail"]) for gap in facts.snapshot.gaps if gap.get("code") in required_codes]
 
     for upstream_result in upstream:
         missing += list(
@@ -700,7 +701,7 @@ def run_report(
     )
 
     if report.status == "SUCCEEDED" and (
-        window_limits or any(item.status != "SUCCEEDED" for item in upstream)
+        required_limits or any(item.status != "SUCCEEDED" for item in upstream)
     ):
         report.status = "PARTIAL"
 
@@ -731,7 +732,7 @@ def run_report(
             dict.fromkeys([*facts.calcs.disclosures, *validated_questions])
         )[:50]
         validated_missing = cast(list[str], limitations["missing_evidence"])
-        limitations["missing_evidence"] = list(dict.fromkeys([*window_limits, *validated_missing]))[:50]
+        limitations["missing_evidence"] = list(dict.fromkeys([*required_limits, *validated_missing]))[:50]
 
     stored: JsonDict = {
         "sections": sections,

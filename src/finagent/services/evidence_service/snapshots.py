@@ -39,6 +39,7 @@ from finagent.domain.money import Direction, Money, TxStatus
 from finagent.services.audit_service import writer as audit
 from finagent.services.evidence_service.items import (
     current_items,
+    document_fields,
     evidence_content,
     hydrate_evidence_payloads,
 )
@@ -351,7 +352,18 @@ def compute_gaps(
                     f"processing status {evidence_content(d).get('status')}",
                 )
             )
-        for f in evidence_content(d).get("fields", []):
+        fields = document_fields(evidence_content(d))
+        if fields is None:
+            gaps.append(
+                _gap(
+                    "DOCUMENT_FIELDS_UNAVAILABLE",
+                    REVIEW,
+                    "DOCUMENT_EXTRACTION",
+                    d.source_ref,
+                    "Saved document field records are unavailable or malformed; review is required.",
+                )
+            )
+        for f in fields or []:
             if f.get("value_state") in ("MISSING", "EXTRACTION_FAILED"):
                 gaps.append(
                     _gap(
@@ -396,7 +408,7 @@ def detect_conflicts(
             continue
         values = evidence_content(profile).get("profile")
         values = values if isinstance(values, dict) else {}
-        for f in evidence_content(doc).get("fields", []):
+        for f in document_fields(evidence_content(doc)) or []:
             key = f.get("field_key")
             if key not in COMPARED_FIELDS or f.get("value_state") != "PRESENT" or values.get(key) is None:
                 continue
