@@ -603,6 +603,19 @@ def prepare(
                     "detail": "Conflicting values in saved document fields require human review.",
                 }
             )
+        if any(field.get("validation_status") == "INVALID_FORMAT" for field in conflict_fields) and not any(
+            gap.get("code") == "DOCUMENT_FIELDS_INVALID_FORMAT" and gap.get("source_ref") == item.source_ref
+            for gap in snapshot.gaps
+        ):
+            facts.runtime_gaps.append(
+                {
+                    "code": "DOCUMENT_FIELDS_INVALID_FORMAT",
+                    "severity": "REVIEW",
+                    "source_type": "DOCUMENT_EXTRACTION",
+                    "source_ref": item.source_ref,
+                    "detail": "Invalid formats in saved document fields require human review.",
+                }
+            )
     conflicts = list(
         session.scalars(
             select(EvidenceConflict).where(

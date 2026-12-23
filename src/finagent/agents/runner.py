@@ -335,6 +335,7 @@ def _finish(
             "DOCUMENT_FIELDS_UNAVAILABLE",
             "DOCUMENT_SUMMARY_TRUNCATED",
             "DOCUMENT_FIELDS_CONFLICTING",
+            "DOCUMENT_FIELDS_INVALID_FORMAT",
         },
     }.get(cap_id, set())
     if required_codes and report.passed:
@@ -445,6 +446,7 @@ def run_simple(
             "DOCUMENT_FIELDS_UNAVAILABLE",
             "DOCUMENT_SUMMARY_TRUNCATED",
             "DOCUMENT_FIELDS_CONFLICTING",
+            "DOCUMENT_FIELDS_INVALID_FORMAT",
         },
     }.get(cap_id, set())
     if (
@@ -611,6 +613,7 @@ def run_report(
         "TRANSACTION_WINDOW_UNVERIFIED",
         "DOCUMENT_FIELDS_UNAVAILABLE",
         "DOCUMENT_FIELDS_CONFLICTING",
+        "DOCUMENT_FIELDS_INVALID_FORMAT",
         "DOCUMENT_SUMMARY_TRUNCATED",
     }
     required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]

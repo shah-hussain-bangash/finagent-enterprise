@@ -86,7 +86,13 @@ def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) ->
 
 
 @pytest.mark.parametrize(
-    "gap_code", ["DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED", "DOCUMENT_FIELDS_CONFLICTING"]
+    "gap_code",
+    [
+        "DOCUMENT_FIELDS_UNAVAILABLE",
+        "DOCUMENT_SUMMARY_TRUNCATED",
+        "DOCUMENT_FIELDS_CONFLICTING",
+        "DOCUMENT_FIELDS_INVALID_FORMAT",
+    ],
 )
 def test_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any, gap_code: str) -> None:
     from finagent.agents.providers import RESPONDERS

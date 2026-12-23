@@ -373,6 +373,16 @@ def compute_gaps(
                     "Conflicting values in saved document fields require human review.",
                 )
             )
+        if fields is not None and any(field.get("validation_status") == "INVALID_FORMAT" for field in fields):
+            gaps.append(
+                _gap(
+                    "DOCUMENT_FIELDS_INVALID_FORMAT",
+                    REVIEW,
+                    "DOCUMENT_EXTRACTION",
+                    d.source_ref,
+                    "Invalid formats in saved document fields require human review.",
+                )
+            )
         for f in fields or []:
             if f.get("value_state") in ("MISSING", "EXTRACTION_FAILED"):
                 gaps.append(

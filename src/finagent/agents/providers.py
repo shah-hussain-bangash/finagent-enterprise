@@ -432,6 +432,10 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
                     missing.append(
                         f"{document_type} {item['field_key']} has conflicting values requiring review."
                     )
+                if validation_status == "INVALID_FORMAT":
+                    missing.append(
+                        f"{document_type} {item['field_key']} has an invalid format requiring review."
+                    )
             else:
                 state = item["value_state"].lower().replace("_", " ")
                 text = f"{document_type} {item['field_key']} is {state}."
