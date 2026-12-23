@@ -179,10 +179,21 @@ def _aware_datetime(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
 
 
-def transaction_window_proof_supplied(content: dict[str, Any]) -> bool:
+def transaction_coverage_proof_supplied(content: dict[str, Any]) -> bool:
     proof = content.get("completeness")
     return isinstance(proof, dict) and all(
-        key in proof for key in ("window_start", "window_end", "window_semantics")
+        key in proof
+        for key in (
+            "window_start",
+            "window_end",
+            "window_semantics",
+            "pages",
+            "cursor_completed",
+            "reported_total",
+            "unique",
+            "fetched",
+            "duplicates_removed",
+        )
     )
 
 
@@ -272,14 +283,15 @@ def compute_gaps(
                 gaps.append(
                     _gap("SOURCE_INCOMPLETE", BLOCKING, source, subject, f"incomplete retrieval: {reasons}")
                 )
-            elif source == "TRANSACTIONS" and not transaction_window_proof_supplied(content):
+            elif source == "TRANSACTIONS" and not transaction_coverage_proof_supplied(content):
                 gaps.append(
                     _gap(
                         "TRANSACTION_WINDOW_UNVERIFIED",
                         REVIEW,
                         source,
                         subject,
-                        "Transaction window coverage is unverified because saved window proof is absent.",
+                        "Transaction window coverage is unverified because "
+                        "saved coverage proof is incomplete.",
                     )
                 )
             if item.as_of is not None and item.as_of > now:

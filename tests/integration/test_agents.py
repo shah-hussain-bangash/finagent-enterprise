@@ -45,7 +45,7 @@ def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) ->
 
     facts = prep.facts()
     scope, _provider = prep.scope()
-    detail = "Transaction window coverage is unverified because saved window proof is absent."
+    detail = "Transaction window coverage is unverified because saved coverage proof is incomplete."
     facts.snapshot.gaps = [
         *facts.snapshot.gaps,
         {
