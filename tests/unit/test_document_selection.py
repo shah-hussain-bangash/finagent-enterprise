@@ -285,3 +285,26 @@ def test_unrelated_resolved_conflict_cannot_verify_identity() -> None:
         if row["item"] == "IDENTITY_DATA_CONSISTENCY"
     )
     assert result["state"] == "UNVERIFIED"
+
+
+@pytest.mark.parametrize("tax", [None, "unavailable", [], 42])
+def test_malformed_tax_residency_is_unverified_without_crashing(tax: Any) -> None:
+    profile = EvidenceItem(
+        id=uuid.uuid4(),
+        source_type="CUSTOMER_PROFILE",
+        source_ref=SUBJECT,
+        content={"profile": {"tax_residency": tax}},
+    )
+    result = checklist_item(facts([profile]), "TAX_RESIDENCY")
+    assert result["state"] == "UNVERIFIED"
+    assert result["refs"] == [f"ev:{profile.id}"]
+
+
+def test_present_tax_residency_remains_present() -> None:
+    profile = EvidenceItem(
+        id=uuid.uuid4(),
+        source_type="CUSTOMER_PROFILE",
+        source_ref=SUBJECT,
+        content={"profile": {"tax_residency": {"state": "PRESENT", "value": "synthetic"}}},
+    )
+    assert checklist_item(facts([profile]), "TAX_RESIDENCY")["state"] == "PRESENT"

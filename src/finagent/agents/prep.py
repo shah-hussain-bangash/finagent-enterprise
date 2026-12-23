@@ -341,7 +341,8 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
             f"screening status {s_status}; resolution is outside platform authority",
             [facts.ref(sanctions)],
         )
-    tax = p.get("tax_residency", {}) if profile else {}
+    tax_value = p.get("tax_residency") if profile else None
+    tax = tax_value if isinstance(tax_value, dict) else {}
     if tax.get("state") == "PRESENT":
         add(
             "TAX_RESIDENCY",
