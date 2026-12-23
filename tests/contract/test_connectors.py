@@ -94,12 +94,13 @@ def test_stale_source_is_labelled_stale(connectors, bank) -> None:  # type: igno
 # ------------------------------------------------------------------ transactions (DIR-012)
 @pytest.mark.release_blocker
 @pytest.mark.req("DIR-012", "DIR-007", "DIR-008", "DIR-013", "FR-012", "FR-023", "DIR-005")
-def test_transaction_window_paginates_to_a_complete_proof(connectors) -> None:  # type: ignore[no-untyped-def]
+def test_transaction_window_paginates_but_discloses_snapshot_uncertainty(connectors) -> None:  # type: ignore[no-untyped-def]
     conn = connectors().transactions(A)
     conn._page_size = 5  # force several pages
     window = conn.fetch_window("customer-test-001", W0, W1)
     c = window.completeness
-    assert c.status == "COMPLETE" and c.cursor_completed and c.pages > 3
+    assert c.status == "INCOMPLETE" and c.cursor_completed and c.pages > 3
+    assert "source_snapshot_consistency_unverified" in c.reasons
     assert c.unique == c.reported_total == len(window.items) and c.duplicates_removed == 0
     assert c.window_semantics == "[from, to)"
     by_id = {t.source_transaction_id: t for t in window.items}
@@ -123,7 +124,8 @@ def test_duplicate_items_are_removed_and_counted(connectors, bank) -> None:  # t
     conn = connectors().transactions(A)
     conn._page_size = 5
     c = conn.fetch_window("customer-test-001", W0, W1).completeness
-    assert c.duplicates_removed > 0 and c.unique == c.reported_total and c.status == "COMPLETE"
+    assert c.duplicates_removed > 0 and c.unique == c.reported_total and c.status == "INCOMPLETE"
+    assert "source_snapshot_consistency_unverified" in c.reasons
 
 
 @pytest.mark.release_blocker
@@ -240,3 +242,10 @@ def test_bank_notification_router_uses_each_tenants_own_connector(connectors, ba
     assert (
         router.status(B, "run:x:notify-started") is DeliveryStatus.NOT_FOUND
     )  # tenant B's bank never saw it
+
+
+def test_configured_json_limit_reaches_connector_factory(connectors) -> None:  # type: ignore[no-untyped-def]
+    factory = connectors(connector_json_max_bytes=1024)
+    with pytest.raises(ConnectorError) as exc:
+        factory.transactions(A).fetch_window("customer-test-001", W0, W1)
+    assert exc.value.kind is ErrorKind.INVALID_RESPONSE

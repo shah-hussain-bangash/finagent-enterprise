@@ -1,9 +1,8 @@
 """Versioned evidence items (FR-016, DIR-017).
 
-`record_item` is idempotent on (content, as-of): re-fetching identical content at the same as-of
-returns the current version. Different content - or the same content at a newer as-of - creates
-a new version and marks the previous one SUPERSEDED; nothing is overwritten. Only a CONTENT change
-is material (FR-006): it is reported to the review service, which invalidates affected approvals.
+`record_item` is idempotent on content, source, as-of and evidence quality. A content, source, freshness or
+completeness change creates a material version and invalidates affected approvals (FR-006). An as-of
+refresh with unchanged content and quality creates a non-material version; nothing is overwritten.
 """
 
 from __future__ import annotations
@@ -50,6 +49,31 @@ def evidence_content(item: EvidenceItem) -> dict[str, Any]:
     """Read loaded content without changing a retention-purged parent row."""
     content = item.content
     return {} if content is None else content
+
+
+def document_fields(content: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """Return stored field records, or None when their structure is malformed."""
+    fields = content.get("fields")
+    if not isinstance(fields, list):
+        return None
+    if not fields and content.get("status") == "PARSED":
+        return None
+    states = {"PRESENT", "MISSING", "UNKNOWN", "WITHHELD", "NOT_APPLICABLE", "EXTRACTION_FAILED"}
+    statuses = {"VALID", "INVALID_FORMAT", "UNVERIFIED", "CONFLICTING", "MISSING"}
+    for field in fields:
+        if not isinstance(field, dict):
+            return None
+        key, state, status = field.get("field_key"), field.get("value_state"), field.get("validation_status")
+        if not isinstance(key, str) or not key.strip():
+            return None
+        if not isinstance(state, str) or state not in states:
+            return None
+        if not isinstance(status, str) or status not in statuses:
+            return None
+        value = field.get("value")
+        if state == "PRESENT" and (not isinstance(value, str) or not value.strip()):
+            return None
+    return fields
 
 
 def hydrate_evidence_payloads(
@@ -135,11 +159,40 @@ def record_item(
         )
         .with_for_update()
     )
-    if current is not None and current.content_hash == content_hash and current.as_of == data.as_of:
+    content_changed = current is not None and current.content_hash != content_hash
+    quality_changed = current is not None and (
+        current.freshness != data.freshness or current.completeness != data.completeness
+    )
+    source_changed = current is not None and current.source_system != data.source_system
+    classification_changed = current is not None and current.classification != data.classification
+    timestamp_regressed = (
+        current is not None
+        and current.as_of is not None
+        and (data.as_of is None or data.as_of < current.as_of)
+    )
+    if (
+        current is not None
+        and not content_changed
+        and not quality_changed
+        and not source_changed
+        and not classification_changed
+        and not timestamp_regressed
+        and current.as_of == data.as_of
+    ):
         return Recorded(current, created=False, material=False)
-    material = current is not None and current.content_hash != content_hash
+    material = (
+        content_changed or quality_changed or source_changed or classification_changed or timestamp_regressed
+    )
     reason = data.change_reason or (
-        None if current is None else ("CONTENT_CHANGED" if material else "REFRESHED_SAME_CONTENT")
+        None
+        if current is None
+        else "CONTENT_CHANGED"
+        if content_changed
+        else "EVIDENCE_QUALITY_CHANGED"
+        if quality_changed
+        else "EVIDENCE_METADATA_CHANGED"
+        if source_changed or classification_changed or timestamp_regressed
+        else "REFRESHED_SAME_CONTENT"
     )
     if current is not None:
         current.status = "SUPERSEDED"
@@ -219,7 +272,13 @@ def record_item(
             session,
             tenant_id=tenant_id,
             case_id=case_id,
-            kind="EVIDENCE_CONTENT_CHANGED",
+            kind=(
+                "EVIDENCE_CONTENT_CHANGED"
+                if content_changed
+                else "EVIDENCE_QUALITY_CHANGED"
+                if quality_changed
+                else "EVIDENCE_METADATA_CHANGED"
+            ),
             actor_principal_id=actor_principal_id,
             actor_kind=actor_kind,
             refs={"superseded_item_id": str(current.id), "new_item_id": str(item.id)},

@@ -74,6 +74,7 @@ class ConnectorFactory:
             self._s.bank_base_url,
             key,
             timeout_s=self._s.connector_timeout_seconds,
+            max_json_bytes=self._s.connector_json_max_bytes,
             policy=RetryPolicy(max_attempts=self._s.connector_max_attempts),
             breaker=self._breaker(tenant_id),
             http=self._http,

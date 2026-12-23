@@ -40,6 +40,133 @@ def requests_of(factory: Any, capability: str) -> list[tuple[str, str]]:
         return [(r.purpose, r.status) for r in rows]
 
 
+def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) -> None:
+    from finagent.agents.providers import RESPONDERS
+
+    facts = prep.facts()
+    scope, _provider = prep.scope()
+    detail = "Transaction window coverage is unverified because saved coverage proof is incomplete."
+    facts.snapshot.gaps = [
+        *facts.snapshot.gaps,
+        {
+            "code": "TRANSACTION_WINDOW_UNVERIFIED",
+            "severity": "REVIEW",
+            "source_type": "TRANSACTIONS",
+            "source_ref": "synthetic",
+            "detail": detail,
+        },
+    ]
+    assert not facts.blocking
+    aml_responder = RESPONDERS["AG-AML"]
+
+    def omit_aml_gap(inp: Any) -> dict[str, Any]:
+        output = aml_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["findings"] = [f for f in output["findings"] if f["claim_type"] != "GAP"]
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "AG-AML", omit_aml_gap)
+    aml = run_simple("AG-AML", facts, scope)
+    assert aml.status == "PARTIAL" and detail in aml.limitations["missing_evidence"]
+
+    kyc = run_simple("AG-KYC", facts, scope)
+    kyc.status = "SUCCEEDED"  # isolate report enforcement from upstream status
+    report_responder = RESPONDERS["AG-REPORT"]
+
+    def omit_report_gap(inp: Any) -> dict[str, Any]:
+        output = report_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "AG-REPORT", omit_report_gap)
+    report = run_report(facts, scope, [kyc])
+    assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
+
+
+@pytest.mark.parametrize(
+    "gap_code",
+    [
+        "DOCUMENT_FIELDS_UNAVAILABLE",
+        "DOCUMENT_SUMMARY_TRUNCATED",
+        "DOCUMENT_FIELDS_CONFLICTING",
+        "DOCUMENT_FIELDS_INVALID_FORMAT",
+    ],
+)
+def test_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any, gap_code: str) -> None:
+    from finagent.agents.providers import RESPONDERS
+
+    facts = prep.facts()
+    scope, _provider = prep.scope()
+    detail = "Synthetic document limitation requires review."
+    facts.snapshot.gaps = [
+        *facts.snapshot.gaps,
+        {
+            "code": gap_code,
+            "severity": "REVIEW",
+            "source_type": "DOCUMENT_EXTRACTION",
+            "source_ref": "synthetic",
+            "detail": detail,
+        },
+    ]
+    document_responder = RESPONDERS["CAP-DOCUMENT"]
+
+    def omit_document_gap(inp: Any) -> dict[str, Any]:
+        output = document_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["findings"] = [f for f in output["findings"] if f["claim_type"] != "GAP"]
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "CAP-DOCUMENT", omit_document_gap)
+    document = run_simple("CAP-DOCUMENT", facts, scope)
+    assert document.status == "PARTIAL" and detail in document.limitations["missing_evidence"]
+    kyc = run_simple("AG-KYC", facts, scope)
+    kyc.status = "SUCCEEDED"
+    report_responder = RESPONDERS["AG-REPORT"]
+
+    def omit_report_gap(inp: Any) -> dict[str, Any]:
+        output = report_responder(inp)
+        output["status"] = "SUCCEEDED"
+        output["limitations"]["missing_evidence"] = []
+        return output
+
+    monkeypatch.setitem(RESPONDERS, "AG-REPORT", omit_report_gap)
+    report = run_report(facts, scope, [kyc])
+    assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
+
+
+def test_conflicting_document_values_both_survive_report_assembly(prep: Prepared) -> None:
+    facts = prep.facts()
+    scope, _provider = prep.scope()
+    assert facts.documents
+    document = facts.documents[0]
+    document["fields_available"] = True
+    document["fields"] = [
+        {
+            "field_key": "full_name",
+            "value": "Synthetic Alice",
+            "value_state": "PRESENT",
+            "validation_status": "CONFLICTING",
+        },
+        {
+            "field_key": "full_name",
+            "value": "Synthetic Bob",
+            "value_state": "PRESENT",
+            "validation_status": "CONFLICTING",
+        },
+    ]
+    facts.documents = [document]
+    result = run_simple("CAP-DOCUMENT", facts, scope)
+    conflicts = [f for f in result.accepted if "full_name" in f["claim"]]
+    assert len(conflicts) == 2 and len({f["claim_id"] for f in conflicts}) == 2
+    report = run_report(facts, scope, [result])
+    report_claims = [f["claim"] for f in report.accepted]
+    assert any("Synthetic Alice" in claim for claim in report_claims)
+    assert any("Synthetic Bob" in claim for claim in report_claims)
+
+
 @pytest.mark.req(
     "AER-005",
     "AER-006",
@@ -82,6 +209,10 @@ def test_capabilities_produce_validated_findings_with_lineage(prep: Prepared) ->
     assert all(r.startswith("cite:") for f in cmp_.accepted for r in f["evidence_refs"])
     report = run_report(facts, scope, [kyc, aml, doc, cmp_])
     assert report.status == "PARTIAL"  # upstream PARTIAL is never upgraded
+    assert any(
+        "refund relationships and netting are not modeled" in item
+        for item in report.limitations["unresolved_questions"]
+    )
     assert {s["section_id"] for s in report.sections} >= {
         "alert_context",
         "calculations",
@@ -90,6 +221,10 @@ def test_capabilities_produce_validated_findings_with_lineage(prep: Prepared) ->
     with transaction(prep.factory) as s:
         out = s.get(AgentOutput, report.output_id)
         assert out is not None
+        assert any(
+            "refund relationships and netting are not modeled" in item
+            for item in out.output["limitations"]["unresolved_questions"]
+        )
         lineage = out.lineage
     assert lineage["prompt_hash"] and lineage["provider"] == "mock-model-provider"
     assert (

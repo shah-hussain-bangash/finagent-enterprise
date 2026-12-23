@@ -43,9 +43,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
-      - run: pip install -e ".[dev]"
+      - run: pip install -c requirements.lock -e ".[dev]"
       - run: python scripts/tasks.py lint typecheck
       - run: python -m pytest tests/unit
+      - name: Check local Windows web-origin configuration
+        shell: pwsh
+        run: ./tests/windows/test-start-dev-origin.ps1
       - name: OpenAPI and event-contract drift
         run: |
           python scripts/export_openapi.py > /tmp/openapi.json
@@ -63,7 +66,7 @@ jobs:
         with: {fetch-depth: 0}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
-      - run: pip install -e ".[dev]"
+      - run: pip install -c requirements.lock -e ".[dev]"
       - run: python scripts/tasks.py security
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v2
@@ -89,7 +92,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
-      - run: pip install -e ".[dev]"
+      - name: Install local synthetic OCR tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr poppler-utils
+          tesseract --version
+          pdftoppm -v
+      - run: pip install -c requirements.lock -e ".[dev]"
       - name: Release-blocker suite (prompt section 31) - must be 100% green
         run: python -m pytest -m release_blocker
       - name: Full suite (incl. E2E acceptance journey) with evidence + traceability
@@ -129,7 +138,7 @@ jobs:
         with: {node-version: "22", cache: npm, cache-dependency-path: apps/web/package-lock.json}
       - name: Install synthetic test dependencies
         run: |
-          pip install -e ".[dev]" playwright==1.64.0
+          pip install -c requirements.lock -e ".[dev]" playwright==1.64.0
           python -m playwright install --with-deps chromium
       - name: Build web application
         working-directory: apps/web
@@ -145,6 +154,8 @@ jobs:
             tests/browser/test_policy_admin_table_keyboard.py \
             tests/browser/test_workspace_mobile_navigation.py \
             tests/browser/test_workspace_table_keyboard.py \
+            tests/browser/test_narrow_queue_keyboard.py \
+            tests/browser/test_queue_zoom_reflow.py \
             tests/browser/test_recorded_transactions_browser.py \
             tests/browser/test_uncertain_action_browser.py \
             --junitxml=reports/junit-browser.xml -q --tb=short
@@ -154,7 +165,10 @@ jobs:
         if: always()
         with:
           name: browser-test-evidence
-          path: reports/junit-browser.xml
+          path: |
+            reports/junit-browser.xml
+            reports/browser-alert-inbox-failure.zip
+            reports/browser-keyboard-*-failure.zip
           if-no-files-found: warn
 
   web:

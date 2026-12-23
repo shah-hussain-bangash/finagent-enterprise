@@ -236,10 +236,14 @@ def _aml(inp: Mapping[str, object]) -> dict[str, object]:
             )
 
     gaps = evidence.get("known_gaps", [])
-    blocking = [gap for gap in gaps if gap.get("severity") == "BLOCKING"]
+    limiting = [
+        gap
+        for gap in gaps
+        if gap.get("severity") == "BLOCKING" or gap.get("code") == "TRANSACTION_WINDOW_UNVERIFIED"
+    ]
 
     for gap in gaps:
-        if gap.get("source_type") in ("TRANSACTIONS", "CUSTOMER_PROFILE"):
+        if gap.get("source_type") in ("TRANSACTIONS", "CUSTOMER_PROFILE", "CALCULATION"):
             findings.append(
                 {
                     "claim_id": f"aml-gap-{gap['code']}"[:64],
@@ -251,10 +255,10 @@ def _aml(inp: Mapping[str, object]) -> dict[str, object]:
             )
 
     return {
-        "status": "PARTIAL" if blocking else "SUCCEEDED",
+        "status": "PARTIAL" if limiting else "SUCCEEDED",
         "findings": findings,
         "limitations": {
-            "missing_evidence": [gap["detail"] for gap in blocking],
+            "missing_evidence": [gap["detail"] for gap in limiting],
             "contradictions": [],
             "unsupported_claims": [],
             "unresolved_questions": calculations.get("disclosures", []),
@@ -365,22 +369,39 @@ class _DocumentItem(TypedDict):
     document_type: str
     evidence_ref: str
     fields: NotRequired[list[_DocumentField]]
+    fields_available: NotRequired[bool]
     kyc_selection: NotRequired[str | None]
 
 
 class _DocumentFacts(TypedDict):
     documents: NotRequired[list[_DocumentItem]]
+    summary_limitations: NotRequired[list[str]]
 
 
 def _document(inp: Mapping[str, object]) -> dict[str, object]:
     facts = cast(_DocumentFacts, inp["facts"])
     findings: list[dict[str, object]] = []
-    missing: list[str] = []
+    missing: list[str] = list(facts.get("summary_limitations", []))
 
     for document in facts.get("documents", []):
         document_type = document["document_type"]
 
-        for item in document.get("fields", []):
+        if document.get("fields_available") is False:
+            text = f"{document_type} saved field records are unavailable or malformed."
+            missing.append(text)
+            evidence_id = document["evidence_ref"].removeprefix("ev:")
+            findings.append(
+                {
+                    "claim_id": f"doc-{evidence_id}-fields-unavailable"[:64],
+                    "claim_type": "GAP",
+                    "claim": text,
+                    "support_status": "NOT_APPLICABLE",
+                    "evidence_refs": [document["evidence_ref"]],
+                }
+            )
+            continue
+
+        for index, item in enumerate(document.get("fields", [])):
             page = item.get("page")
             row = item.get("row")
 
@@ -392,7 +413,7 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
                 provenance = "document"
 
             evidence_id = document["evidence_ref"].removeprefix("ev:")
-            claim_id = (f"doc-{evidence_id}-{item['field_key']}")[:64].replace(" ", "_")
+            claim_id = f"doc-{evidence_id}-field-{index}"
             selection = document.get("kyc_selection")
             selection_note = f"; {selection}" if selection else ""
 
@@ -407,6 +428,14 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
                 )
                 claim_type = "FACT"
                 support_status = "SUPPORTED" if validation_status in ("VALID", "UNVERIFIED") else "PARTIAL"
+                if validation_status == "CONFLICTING":
+                    missing.append(
+                        f"{document_type} {item['field_key']} has conflicting values requiring review."
+                    )
+                if validation_status == "INVALID_FORMAT":
+                    missing.append(
+                        f"{document_type} {item['field_key']} has an invalid format requiring review."
+                    )
             else:
                 state = item["value_state"].lower().replace("_", " ")
                 text = f"{document_type} {item['field_key']} is {state}."
@@ -428,7 +457,7 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
         "status": "PARTIAL" if missing else "SUCCEEDED",
         "findings": findings[:60],
         "limitations": {
-            "missing_evidence": missing[:50],
+            "missing_evidence": list(dict.fromkeys(missing))[:50],
             "contradictions": [],
             "unsupported_claims": [],
             "unresolved_questions": [],

@@ -79,6 +79,18 @@ test('login rejects cross-origin requests before any API call', async () => {
   } finally { globalThis.fetch = original; }
 });
 
+test('login rejects a different local port when the configured origin is unchanged', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = () => { throw new Error('Should not reach API'); };
+  try {
+    const response = await POST(new NextRequest('http://127.0.0.1:3002/auth/password', {
+      method: 'POST', headers: { origin: 'http://127.0.0.1:3002', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({email, password}),
+    }));
+    assert.equal(response.status, 400);
+  } finally { globalThis.fetch = original; }
+});
+
 function store() {
   const records = new Map();
   return {records,

@@ -492,3 +492,77 @@ def test_permanent_notification_failure_gives_up_and_is_audited(client, token, d
     item = client.get("/api/v1/escalations", headers=token(SUP)).json()["items"][0]
     assert item["notification_status"] == "GAVE_UP"
     assert "NOTIFICATION_DELIVERY_FAILED" in audit_actions(db_url)
+
+
+@pytest.mark.req("FR-011", "NQ-020")
+@pytest.mark.parametrize("post_status", [200, 201, 202])
+def test_pending_http_notification_does_not_mark_escalation_sent(client, token, db_url, post_status) -> None:
+    import httpx
+
+    from finagent.integrations.http_client import ConnectorHttpClient
+    from finagent.integrations.sources import HttpNotificationAdapter
+
+    ingest(client, token)
+    factory = session_factory(db_url)
+    with transaction(factory) as session:
+        escalation.evaluate_due(session, now=datetime.now(UTC) + timedelta(days=2))
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        return httpx.Response(
+            post_status if request.method == "POST" else 200,
+            json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), "state": "PENDING"},
+        )
+
+    with httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond)) as http:
+        connector = ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
+        with transaction(factory) as session:
+            result = escalation.deliver_notifications(session, HttpNotificationAdapter(connector))
+        assert result == {"sent": 0, "failed": 1, "gave_up": 0}
+    item = client.get("/api/v1/escalations", headers=token(SUP)).json()["items"][0]
+    assert item["notification_status"] == "FAILED"
+    assert item["last_notification_error"] == "DELIVERY_UNCONFIRMED"
+    assert calls == ["POST", "GET"]
+
+
+@pytest.mark.req("FR-011", "NQ-020")
+@pytest.mark.parametrize(
+    ("ack", "expected_status", "code"),
+    [
+        ({"accepted": False}, "FAILED", "DELIVERY_UNCONFIRMED"),
+        ({"accepted": True, "idempotency_key": "other-key"}, "GAVE_UP", "INCONSISTENT_ACKNOWLEDGMENT"),
+    ],
+)
+def test_contradictory_notification_ack_is_not_marked_sent(client, token, db_url, ack, expected_status, code):
+    import httpx
+
+    from finagent.integrations.http_client import ConnectorHttpClient
+    from finagent.integrations.sources import HttpNotificationAdapter
+
+    ingest(client, token)
+    factory = session_factory(db_url)
+    with transaction(factory) as session:
+        escalation.evaluate_due(session, now=datetime.now(UTC) + timedelta(days=2))
+    calls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        return httpx.Response(
+            200, json={"schema_version": "1.0", "as_of": datetime.now(UTC).isoformat(), **ack}
+        )
+
+    with httpx.Client(base_url="http://synthetic.test", transport=httpx.MockTransport(respond)) as http:
+        connector = ConnectorHttpClient("synthetic", "http://synthetic.test", "synthetic", http=http)
+        with transaction(factory) as session:
+            result = escalation.deliver_notifications(session, HttpNotificationAdapter(connector))
+        assert result["sent"] == 0
+        if expected_status == "GAVE_UP":
+            with transaction(factory) as session:
+                assert (
+                    escalation.deliver_notifications(session, HttpNotificationAdapter(connector))["sent"] == 0
+                )
+    item = client.get("/api/v1/escalations", headers=token(SUP)).json()["items"][0]
+    assert item["notification_status"] == expected_status
+    assert item["last_notification_error"] == code
+    assert calls == ["POST"]

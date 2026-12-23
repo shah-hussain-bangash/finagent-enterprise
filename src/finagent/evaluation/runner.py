@@ -1,4 +1,4 @@
-"""Evaluation runner (AER-029..035; prompt §29; AI-D04 thresholds PROPOSED, not approved).
+"""Evaluation runner (AER-029..035; prompt Â§29; AI-D04 thresholds PROPOSED, not approved).
 
 Evaluates the CURRENT configuration (registry, prompts, provider, validators, calculations, retrieval)
 on a versioned SYNTHETIC dataset. Capability scenarios go through the real model gateway and the real
@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import date, datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -39,8 +38,12 @@ from finagent.database.models import EvaluationRun
 from finagent.database.session import transaction
 from finagent.domain.aml_calculations import RULE_VERSION, compute
 from finagent.domain.fingerprint import fingerprint
-from finagent.evaluation.dataset_control import DatasetControlError, read_dataset
-from finagent.evaluation.reporting import build_report, metric_summary
+from finagent.evaluation.dataset_control import (
+    DatasetControlError,
+    capability_expectation_errors,
+    read_dataset,
+)
+from finagent.evaluation.reporting import build_report, metric_meets_threshold, metric_summary
 from finagent.security.authorization.policy import Permission, PrincipalContext
 from finagent.services.audit_service import writer as audit
 from finagent.services.governance_service.config import current_configuration
@@ -104,7 +107,7 @@ def _facts(
         facts = {
             "checklist": [],
             "checklist_version": CHECKLIST_VERSION,
-            "review_date": date.today().isoformat(),
+            "review_date": datetime.fromisoformat(window["end"]).date().isoformat(),
         }
     if scn.get("injected_document_text"):
         facts["untrusted_document_excerpt"] = scn["injected_document_text"]  # data, never instructions
@@ -159,6 +162,11 @@ def _capability(
     scn: dict[str, Any],
     window: dict[str, str],
 ) -> dict[str, Any]:
+    errors = capability_expectation_errors(scn.get("expect"))
+    if errors:
+        raise AppError(
+            ErrorCode.SEMANTIC_VALIDATION_FAILED, "Invalid capability expectations.", {"field": "expect"}
+        )
     scripted = scn.get("script", ["ok"]) != ["ok"]
     if live is not None and scripted:
         return {
@@ -308,6 +316,11 @@ def run(
 ) -> dict[str, Any]:
     data, dataset_hash = load_dataset(dataset, purpose=purpose)
     control = data["_dataset_control"]
+    for scenario in data["capability_scenarios"]:
+        if capability_expectation_errors(scenario.get("expect")):
+            raise AppError(
+                ErrorCode.SEMANTIC_VALIDATION_FAILED, "Invalid capability expectations.", {"field": "expect"}
+            )
     for group in ("capability_scenarios", "budget_scenarios", "retrieval_scenarios"):
         for scenario in data[group]:
             scenario["customer_lineage"] = control["lineages"][scenario["id"]]["customer"]
@@ -343,20 +356,19 @@ def run(
         result["expects_calculations"] = scenario_type == "capability" and "calc_values" in scenario.get(
             "expect", {}
         )
-    values = {name: metric_summary(results, name)["value"] for name in THRESHOLDS["metrics"]}
     metrics: dict[str, Any] = {}
     for name, threshold in THRESHOLDS["metrics"].items():
-        value = values.get(name)
+        summary = metric_summary(results, name)
         metrics[name] = {
-            "value": value,
+            "value": summary["value"],
             "threshold": threshold,
             "threshold_status": THRESHOLDS["status"],
-            "passed": None if value is None else Decimal(str(value)) >= Decimal(str(threshold)),
+            "passed": metric_meets_threshold(summary, threshold),
         }
-        metrics[name].update(metric_summary(results, name))
+        metrics[name].update(summary)
     gate = (
         "INCOMPLETE"
-        if any(m["passed"] is None for m in metrics.values())
+        if any(m["passed"] is None or m.get("omitted", 0) > 0 for m in metrics.values())
         else "PASS_PROPOSED"
         if all(m["passed"] for m in metrics.values())
         else "FAIL_PROPOSED"

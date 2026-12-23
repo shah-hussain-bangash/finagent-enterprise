@@ -38,14 +38,19 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def wait_http(url: str, timeout: float = 60) -> None:
+def wait_http(url: str, timeout: float = 60, process: subprocess.Popen[Any] | None = None) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        if process is not None and (code := process.poll()) is not None:
+            raise RuntimeError(f"Browser web server exited during startup (exit {code})")
         try:
-            if httpx.get(url, timeout=2).status_code < 500:
-                return
+            ready = httpx.get(url, timeout=2).status_code == 200
         except httpx.HTTPError:
-            pass
+            ready = False
+        if process is not None and (code := process.poll()) is not None:
+            raise RuntimeError(f"Browser web server exited during startup (exit {code})")
+        if ready:
+            return
         time.sleep(0.5)
     raise RuntimeError(f"{url} did not come up")
 
@@ -58,7 +63,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
 
     ocr_backend = "tesseract" if getattr(request, "param", None) == "cheque_ocr" else "none"
     settings = make_settings(bank_base_url=bank.url, ocr_backend=ocr_backend)
-    api_port, web_port = free_port(), free_port()
+    api_port = free_port()
     server = uvicorn.Server(
         uvicorn.Config(create_app(settings), host="127.0.0.1", port=api_port, log_level="warning")
     )
@@ -112,6 +117,8 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
             },
         )
         proxy.start()
+    # Allocate the web port after the optional proxy has bound its port.
+    web_port = free_port()
     npx = shutil.which("npx") or shutil.which("npx.cmd")
     assert npx, "npx not found"
     env = {
@@ -142,7 +149,7 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
     worker_thread = threading.Thread(target=loop, daemon=True)
     worker_thread.start()
     try:
-        wait_http(f"http://127.0.0.1:{web_port}/signin", timeout=90)
+        wait_http(f"http://127.0.0.1:{web_port}/signin", timeout=90, process=web)
         yield {
             "web": f"http://127.0.0.1:{web_port}",
             "api": f"http://127.0.0.1:{api_port}",
@@ -154,7 +161,19 @@ def stack(make_settings, make_worker, bank, request) -> Iterator[dict[str, Any]]
     finally:
         stop.set()
         worker_thread.join(timeout=15)
-        web.terminate()
+        if web.poll() is None:
+            if os.name == "nt":
+                # npx launches cmd.exe and node.exe on Windows; terminating only
+                # the parent leaves the test server listening after the test.
+                taskkill = Path(os.environ["SYSTEMROOT"]) / "System32" / "taskkill.exe"
+                subprocess.run(  # noqa: S603 - fixed executable and child PID
+                    [str(taskkill), "/PID", str(web.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            else:
+                web.terminate()
         server.should_exit = True
         web.wait(timeout=10)
         api_thread.join(timeout=15)
@@ -252,6 +271,48 @@ def test_case_page_is_restored_after_synthetic_sign_in(stack, client, token):  #
             browser.close()
 
 
+def test_case_evidence_navigation_uses_document_request(stack, client, token):  # type: ignore[no-untyped-def]
+    from urllib.parse import parse_qs, urlsplit
+
+    from playwright.sync_api import expect, sync_playwright
+
+    case_id = ingest(client, token)["case_id"]
+    analyst = assigned_analyst(client, token, case_id)
+    inbox = "/alerts/inbox?status=ASSIGNED"
+    case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
+    blocked = []
+    documents = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+
+            def block_client_navigation(route):  # type: ignore[no-untyped-def]
+                url = urlsplit(route.request.url)
+                if url.path == f"/cases/{case_id}/evidence" and "_rsc" in parse_qs(url.query):
+                    blocked.append(url.path)
+                    route.abort()
+                else:
+                    if url.path == f"/cases/{case_id}/evidence" and route.request.resource_type == "document":
+                        documents.append(url.path)
+                    route.continue_()
+
+            page.route("**/*", block_client_navigation)
+            page.goto(f"{stack['web']}{case_path}")
+            expect(page).to_have_url(re.compile(r"/signin\?"))
+            page.get_by_label("Synthetic identity").select_option(analyst)
+            page.get_by_role("button", name="Sign in").click()
+            expect(page).to_have_url(f"{stack['web']}{case_path}")
+            sections = page.get_by_role("navigation", name="Case sections")
+            sections.get_by_role("link", name="Evidence", exact=True).click()
+            expect(page).to_have_url(f"{stack['web']}/cases/{case_id}/evidence?{urlencode({'queue': inbox})}")
+            expect(page.get_by_role("heading", name="Evidence", exact=True)).to_be_visible()
+            assert documents, "Evidence did not open with a browser document request"
+            assert not blocked, "Evidence unexpectedly used client navigation"
+        finally:
+            browser.close()
+
+
 def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # type: ignore[no-untyped-def]
     from playwright.sync_api import expect, sync_playwright
 
@@ -261,8 +322,9 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
     case_path = f"/cases/{case_id}?{urlencode({'queue': inbox})}"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.context.tracing.start(screenshots=True, snapshots=True)
         try:
-            page = browser.new_page()
             page.goto(f"{stack['web']}{case_path}")
             expect(page).to_have_url(re.compile(r"/signin\?"))
             page.get_by_label("Synthetic identity").select_option(analyst)
@@ -305,6 +367,13 @@ def test_alert_inbox_context_survives_case_sign_in(stack, client, token):  # typ
             expect(page).to_have_url(f"{stack['web']}{inbox}")
             expect(page.get_by_label("Case status", exact=True)).to_have_value("ASSIGNED")
             expect(page.get_by_role("link", name=case_id[:8])).to_be_visible()
+        except Exception:
+            trace = Path("reports/browser-alert-inbox-failure.zip")
+            trace.parent.mkdir(parents=True, exist_ok=True)
+            page.context.tracing.stop(path=trace)
+            raise
+        else:
+            page.context.tracing.stop()
         finally:
             browser.close()
 

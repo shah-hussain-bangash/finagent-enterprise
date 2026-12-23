@@ -123,6 +123,7 @@ class Settings(BaseSettings):
     connector_credentials: SecretStr | None = None  # JSON {"<tenant-slug>": "<api key>"} from Key Vault
     connector_timeout_seconds: float = Field(default=5.0, gt=0, le=60)
     connector_max_attempts: int = Field(default=3, ge=1, le=6)
+    connector_json_max_bytes: int = Field(default=8 * 1024 * 1024, ge=1024)  # proposed 8 MiB
     connector_circuit_failures: int = Field(default=5, ge=1)
     connector_circuit_reset_seconds: float = Field(default=30.0, gt=0)
     source_max_age_hours: float = Field(default=24.0, gt=0)  # DATA-D04 freshness threshold

@@ -202,7 +202,17 @@ For current gaps and decisions, see the [UI tracker](docs/production-ui-work-tra
 
 ## Run locally
 
+For the current integration candidate, see the [release evidence record](docs/05-testing-evidence/19-RELEASE-CANDIDATE.md).
+
 Use a dedicated synthetic environment. Prerequisites and ports should be checked for the machine: Python 3.12, Node.js 22 and Docker Desktop are documented for the local Windows setup. Test fixtures can reset their configured test database; check its target before execution.
+
+The default Compose project is `finagent`, so the commands below can reuse existing containers and volumes. For a separate synthetic installation, choose a unique project name and unused ports, then pass them to setup, for example:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -ComposeProject finagent-rehearsal -PgPort 55442 -RedisPort 56389 -ApiPort 8011 -WebPort 3011 -MockBankPort 8110
+```
+
+Verify that the project name and all five ports are unused before running it. The project and ports are saved in the new checkout's `.env`; use that same checkout for startup. An existing `.env` is preserved and must already name the requested project. A full clean-checkout rehearsal remains pending.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\windows\setup.ps1
@@ -239,6 +249,8 @@ Record the exact commit, environment, command, results, skips and artifacts for 
 | `docs`, `infra` | Architecture, requirements, operations and reference infrastructure |
 
 ## Current priorities
+
+Multi-subject cases are marked incomplete during agent preparation. Per-subject calculations and KYC checklists are withheld until multi-subject analysis is implemented; the existing snapshot record is not rewritten.
 
 Finish a coherent analyst and reviewer UI; validate keyboard, screen-reader, responsive and realistic-volume journeys; strengthen reproducible documentation and evidence; establish independent AI and security evaluation; verify approved integrations and recovery in a target environment; and obtain accountable institutional decisions before claiming production readiness.
 

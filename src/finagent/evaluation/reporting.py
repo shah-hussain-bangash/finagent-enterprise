@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
 from math import sqrt
-from typing import Any
+from typing import Any, cast
 
 KINDS = {
     "deterministic_value_accuracy": {"quality"},
@@ -61,6 +62,16 @@ def metric_summary(results: list[dict[str, Any]], name: str) -> dict[str, Any]:
             "limitation": "Descriptive only; related synthetic scenarios are not independent samples.",
         },
     }
+
+
+def metric_meets_threshold(summary: dict[str, Any], threshold: float) -> bool | None:
+    """Compare exact counts; the displayed metric is rounded for readability."""
+    denominator = cast(int, summary["denominator"])
+    if not denominator:
+        return None
+    limit = Fraction(str(threshold))
+    numerator = cast(int, summary["numerator"])
+    return numerator * limit.denominator >= limit.numerator * denominator
 
 
 def build_report(results: list[dict[str, Any]]) -> dict[str, Any]:
