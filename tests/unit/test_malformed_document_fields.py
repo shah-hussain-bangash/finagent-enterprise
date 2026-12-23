@@ -14,6 +14,20 @@ from finagent.domain.aml_calculations import CalcSet
 from finagent.services.evidence_service.snapshots import compute_gaps, detect_conflicts
 
 
+@pytest.mark.parametrize("fields_content", [{}, {"fields": []}])
+def test_parsed_document_without_saved_fields_requires_review(fields_content):
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    alert = Alert(alert_type="TM_STRUCTURING", subject_refs=["synthetic"])
+    doc = EvidenceItem(
+        id=uuid4(),
+        source_type="DOCUMENT_EXTRACTION",
+        source_ref="synthetic-doc",
+        content={"document_type": "PASSPORT", "status": "PARSED", **fields_content},
+    )
+    gaps = compute_gaps(alert, [doc], now, timedelta(hours=1))
+    assert any(g["code"] == "DOCUMENT_FIELDS_UNAVAILABLE" and g["source_ref"] == doc.source_ref for g in gaps)
+
+
 @pytest.mark.parametrize(
     "fields",
     [
@@ -70,9 +84,16 @@ def test_malformed_passport_fields_do_not_crash_checklist_or_conflict_detection(
 
 
 @pytest.mark.parametrize(
-    "fields", [[None], [{}], [{"field_key": "x", "value_state": "PRESENT", "validation_status": "VALID"}]]
+    "fields_content",
+    [
+        {},
+        {"fields": []},
+        {"fields": [None]},
+        {"fields": [{}]},
+        {"fields": [{"field_key": "x", "value_state": "PRESENT", "validation_status": "VALID"}]},
+    ],
 )
-def test_old_snapshot_discloses_malformed_document_fields_and_validates_gap(monkeypatch, fields):
+def test_old_snapshot_discloses_malformed_document_fields_and_validates_gap(monkeypatch, fields_content):
     subject = "synthetic"
     alert = SimpleNamespace(
         subject_refs=[subject],
@@ -85,7 +106,7 @@ def test_old_snapshot_discloses_malformed_document_fields_and_validates_gap(monk
         id=uuid4(),
         source_type="DOCUMENT_EXTRACTION",
         source_ref="synthetic-doc",
-        content={"document_type": "PASSPORT", "status": "PARSED", "fields": fields},
+        content={"document_type": "PASSPORT", "status": "PARSED", **fields_content},
     )
     session = Mock()
     session.execute.return_value.one.return_value = (Mock(), alert)

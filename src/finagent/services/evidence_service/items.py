@@ -53,8 +53,10 @@ def evidence_content(item: EvidenceItem) -> dict[str, Any]:
 
 def document_fields(content: dict[str, Any]) -> list[dict[str, Any]] | None:
     """Return stored field records, or None when their structure is malformed."""
-    fields = content.get("fields", [])
+    fields = content.get("fields")
     if not isinstance(fields, list):
+        return None
+    if not fields and content.get("status") == "PARSED":
         return None
     states = {"PRESENT", "MISSING", "UNKNOWN", "WITHHELD", "NOT_APPLICABLE", "EXTRACTION_FAILED"}
     statuses = {"VALID", "INVALID_FORMAT", "UNVERIFIED", "CONFLICTING", "MISSING"}
