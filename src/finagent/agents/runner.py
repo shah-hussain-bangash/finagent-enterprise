@@ -331,7 +331,11 @@ def _finish(
     )
     required_codes = {
         "AG-AML": {"TRANSACTION_WINDOW_UNVERIFIED"},
-        "CAP-DOCUMENT": {"DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED"},
+        "CAP-DOCUMENT": {
+            "DOCUMENT_FIELDS_UNAVAILABLE",
+            "DOCUMENT_SUMMARY_TRUNCATED",
+            "DOCUMENT_FIELDS_CONFLICTING",
+        },
     }.get(cap_id, set())
     if required_codes and report.passed:
         required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]
@@ -437,7 +441,11 @@ def run_simple(
     report = validate_output(output, _ctx(facts, extra=extra))
     required_codes = {
         "AG-AML": {"TRANSACTION_WINDOW_UNVERIFIED"},
-        "CAP-DOCUMENT": {"DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED"},
+        "CAP-DOCUMENT": {
+            "DOCUMENT_FIELDS_UNAVAILABLE",
+            "DOCUMENT_SUMMARY_TRUNCATED",
+            "DOCUMENT_FIELDS_CONFLICTING",
+        },
     }.get(cap_id, set())
     if (
         required_codes
@@ -602,6 +610,7 @@ def run_report(
     required_codes = {
         "TRANSACTION_WINDOW_UNVERIFIED",
         "DOCUMENT_FIELDS_UNAVAILABLE",
+        "DOCUMENT_FIELDS_CONFLICTING",
         "DOCUMENT_SUMMARY_TRUNCATED",
     }
     required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]

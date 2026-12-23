@@ -85,7 +85,9 @@ def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) ->
     assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
 
 
-@pytest.mark.parametrize("gap_code", ["DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED"])
+@pytest.mark.parametrize(
+    "gap_code", ["DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED", "DOCUMENT_FIELDS_CONFLICTING"]
+)
 def test_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any, gap_code: str) -> None:
     from finagent.agents.providers import RESPONDERS
 

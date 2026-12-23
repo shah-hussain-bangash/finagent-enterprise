@@ -118,7 +118,11 @@ def _identity_comparison(profile: EvidenceItem | None, passport: EvidenceItem | 
         return "UNAVAILABLE"
     for key in ("full_name", "date_of_birth"):
         matches = [field for field in fields if field.get("field_key") == key]
-        if len(matches) != 1 or matches[0].get("value_state") != "PRESENT":
+        if (
+            len(matches) != 1
+            or matches[0].get("value_state") != "PRESENT"
+            or matches[0].get("validation_status") not in ("VALID", "UNVERIFIED")
+        ):
             return "UNAVAILABLE"
         left, right = values.get(key), matches[0].get("value")
         if not isinstance(left, str) or not left.strip() or not isinstance(right, str) or not right.strip():
@@ -202,6 +206,13 @@ def _checklist(facts: CaseFacts, conflicts: list[EvidenceConflict], today: date)
                 "IDENTITY_DOCUMENT",
                 "UNVERIFIED",
                 "identity document expiry date not extracted",
+                [facts.ref(passport)],
+            )
+        elif expiry is None or expiry.get("validation_status") != "VALID":
+            add(
+                "IDENTITY_DOCUMENT",
+                "UNVERIFIED",
+                "identity document expiry date is not validated",
                 [facts.ref(passport)],
             )
         elif exp_date < today:
@@ -575,6 +586,23 @@ def prepare(
                 "detail": "Saved document field records are unavailable or malformed; review is required.",
             }
         )
+    for item in items:
+        if item.source_type != "DOCUMENT_EXTRACTION":
+            continue
+        conflict_fields = document_fields(evidence_content(item)) or []
+        if any(field.get("validation_status") == "CONFLICTING" for field in conflict_fields) and not any(
+            gap.get("code") == "DOCUMENT_FIELDS_CONFLICTING" and gap.get("source_ref") == item.source_ref
+            for gap in snapshot.gaps
+        ):
+            facts.runtime_gaps.append(
+                {
+                    "code": "DOCUMENT_FIELDS_CONFLICTING",
+                    "severity": "REVIEW",
+                    "source_type": "DOCUMENT_EXTRACTION",
+                    "source_ref": item.source_ref,
+                    "detail": "Conflicting values in saved document fields require human review.",
+                }
+            )
     conflicts = list(
         session.scalars(
             select(EvidenceConflict).where(

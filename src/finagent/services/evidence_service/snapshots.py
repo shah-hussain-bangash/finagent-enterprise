@@ -363,6 +363,16 @@ def compute_gaps(
                     "Saved document field records are unavailable or malformed; review is required.",
                 )
             )
+        elif any(field.get("validation_status") == "CONFLICTING" for field in fields):
+            gaps.append(
+                _gap(
+                    "DOCUMENT_FIELDS_CONFLICTING",
+                    REVIEW,
+                    "DOCUMENT_EXTRACTION",
+                    d.source_ref,
+                    "Conflicting values in saved document fields require human review.",
+                )
+            )
         for f in fields or []:
             if f.get("value_state") in ("MISSING", "EXTRACTION_FAILED"):
                 gaps.append(

@@ -111,6 +111,40 @@ def test_passport_selection_ignores_misclassified_poa_missing_expiry() -> None:
     assert wrong in case_facts.items
 
 
+@pytest.mark.parametrize("validation", ["CONFLICTING", "INVALID_FORMAT", "UNVERIFIED"])
+@pytest.mark.parametrize("expiry", ["2036-09-28", "2020-09-28"])
+def test_passport_expiry_with_untrusted_validation_is_unverified(validation: str, expiry: str) -> None:
+    passport = document("passport-untrusted", expiry, kind="PASSPORT", validation=validation)
+    assert checklist_item(facts([passport]), "IDENTITY_DOCUMENT")["state"] == "UNVERIFIED"
+
+
+def test_conflicting_passport_name_cannot_establish_identity_match() -> None:
+    profile = EvidenceItem(
+        id=uuid.uuid4(),
+        source_type="CUSTOMER_PROFILE",
+        source_ref=SUBJECT,
+        content={"profile": {"full_name": "Synthetic Person", "date_of_birth": "1990-01-01"}},
+    )
+    passport = document("passport-conflicting-name", "2036-09-28", kind="PASSPORT")
+    passport.content["fields"].extend(
+        [
+            {
+                "field_key": "full_name",
+                "value": "Synthetic Person",
+                "value_state": "PRESENT",
+                "validation_status": "CONFLICTING",
+            },
+            {
+                "field_key": "date_of_birth",
+                "value": "1990-01-01",
+                "value_state": "PRESENT",
+                "validation_status": "VALID",
+            },
+        ]
+    )
+    assert checklist_item(facts([profile, passport]), "IDENTITY_DATA_CONSISTENCY")["state"] == "UNVERIFIED"
+
+
 @pytest.mark.parametrize("invalid_date", ["not-a-date", "2026-02-30", "2026-11-12"])
 def test_bad_or_future_poa_date_cannot_outrank_valid_evidence(invalid_date: str) -> None:
     bad = document("z-bad", invalid_date)

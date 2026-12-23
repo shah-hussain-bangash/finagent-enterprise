@@ -428,6 +428,10 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
                 )
                 claim_type = "FACT"
                 support_status = "SUPPORTED" if validation_status in ("VALID", "UNVERIFIED") else "PARTIAL"
+                if validation_status == "CONFLICTING":
+                    missing.append(
+                        f"{document_type} {item['field_key']} has conflicting values requiring review."
+                    )
             else:
                 state = item["value_state"].lower().replace("_", " ")
                 text = f"{document_type} {item['field_key']} is {state}."
@@ -449,7 +453,7 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
         "status": "PARTIAL" if missing else "SUCCEEDED",
         "findings": findings[:60],
         "limitations": {
-            "missing_evidence": missing[:50],
+            "missing_evidence": list(dict.fromkeys(missing))[:50],
             "contradictions": [],
             "unsupported_claims": [],
             "unresolved_questions": [],
