@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ConnectedCaseNav } from "@/components/ConnectedCaseNav";
 import { Empty, ErrorState, When } from "@/components/ui";
 import { api, ApiRequestError } from "@/lib/api";
 import { requireSession } from "@/lib/session";
@@ -12,8 +13,11 @@ interface SnapshotItem { evidence_item_id: string; source_type: string; source_r
 interface Snapshot { snapshot_id: string; created_at: string; items: SnapshotItem[] }
 
 export default async function SnapshotSelection({ searchParams }: { searchParams: Promise<{ case?: string; output?: string }> }) {
-  await requireSession();
   const params = await searchParams;
+  const value = typeof params.output === "string" ? params.output : "";
+  const returnSelection = UUID.test(value) ? `&output=${value}` : "";
+  const returnTo = `/workspace/snapshot-selection?case=${typeof params.case === "string" ? params.case : ""}${returnSelection}`;
+  await requireSession(returnTo);
   const caseId = typeof params.case === "string" ? params.case : "";
   const outputId = typeof params.output === "string" ? params.output : "";
   const valid = UUID.test(caseId) && UUID.test(outputId);
@@ -23,18 +27,19 @@ export default async function SnapshotSelection({ searchParams }: { searchParams
   let snapshotError: ApiRequestError | null = null;
   if (valid) {
     try {
-      const data = await api<{ items: Output[] }>(`/api/v1/cases/${caseId}/agent-outputs`);
+      const data = await api<{ items: Output[] }>(`/api/v1/cases/${caseId}/agent-outputs`, { returnTo });
       output = data.items.find((item) => item.output_id === outputId && item.capability_id === "AG-KYC") ?? null;
     } catch (error) { if (!(error instanceof ApiRequestError)) throw error; outputError = error; }
   }
   if (output?.lineage?.document_selection && UUID.test(output.snapshot_id)) {
-    try { snapshot = await api<Snapshot>(`/api/v1/cases/${caseId}/snapshots/${output.snapshot_id}`); }
+    try { snapshot = await api<Snapshot>(`/api/v1/cases/${caseId}/snapshots/${output.snapshot_id}`, { returnTo }); }
     catch (error) { if (!(error instanceof ApiRequestError)) throw error; snapshotError = error; }
   }
   const selection = output?.lineage?.document_selection;
   return <section className="connected-workspace" aria-labelledby="selection-title">
     <p><Link prefetch={false} href={UUID.test(caseId) ? `/workspace/recorded-provenance?${new URLSearchParams({ case: caseId })}` : "/workspace/recorded-provenance"}>← Back to case provenance</Link></p>
     <h1 id="selection-title">Recorded snapshot document selection</h1>
+    {output && <ConnectedCaseNav caseId={caseId} active="documents" />}
     <div className="panel"><strong>Connected, read-only view</strong><p>This shows the evidence recorded in the KYC output’s snapshot. It may differ from current case evidence. Selection does not establish document authenticity or checklist approval.</p></div>
     {!valid && <p role="alert">A valid case and output are required.</p>}
     {outputError && <ErrorState error={outputError} what="Recorded KYC output" />}

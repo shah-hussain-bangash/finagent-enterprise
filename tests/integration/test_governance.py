@@ -18,6 +18,63 @@ pytestmark = pytest.mark.integration
 TADMIN, OPERATOR, AUDITOR = subject("a", "tenantadmin1"), subject("a", "operator1"), subject("a", "auditor1")
 
 
+def test_retention_rechecks_a_hold_committed_during_case_lock(client, token, db_url) -> None:  # type: ignore[no-untyped-def]
+    import threading
+    import uuid
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from finagent.database.models import Case
+    from finagent.database.seeds import sid
+    from finagent.database.session import session_factory, transaction
+    from finagent.security.authorization.policy import PrincipalContext, PrincipalKind, Role
+    from finagent.services.governance_service.retention import HoldRequest, _execution_cases, place_hold
+    from tests.helpers import principal
+
+    case_id = uuid.UUID(ingest(client, token)["case_id"])
+    tenant = sid("tenant:a")
+    factory = session_factory(db_url)
+    with transaction(factory) as session:
+        case = session.scalar(select(Case).where(Case.id == case_id))
+        assert case is not None
+        case.status = "COMPLETED"
+        case.status_changed_at = datetime.now(UTC) - timedelta(days=60)
+    ctx = PrincipalContext(
+        principal_id=principal("a", "tenantadmin1"),
+        tenant_id=tenant,
+        kind=PrincipalKind.USER,
+        roles=frozenset({Role.TENANT_ADMIN}),
+        mfa_satisfied=True,
+    )
+    started = threading.Event()
+    done = threading.Event()
+    result: list[tuple[list[Case], int]] = []
+    errors: list[Exception] = []
+
+    def run_preview() -> None:
+        try:
+            with transaction(factory) as session:
+                started.set()
+                result.append(_execution_cases(session, tenant, datetime.now(UTC) - timedelta(days=30)))
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            done.set()
+
+    with transaction(factory) as session:
+        place_hold(session, ctx, HoldRequest(case_id=case_id, reason="Synthetic legal hold for concurrency"))
+        worker = threading.Thread(target=run_preview, daemon=True)
+        worker.start()
+        assert started.wait(5)
+        assert not done.wait(0.3), "Retention should wait for the in-flight hold transaction"
+    assert done.wait(10), "Retention did not finish after the hold committed"
+    worker.join(timeout=1)
+    assert not errors
+    assert len(result) == 1 and case_id not in [case.id for case in result[0][0]]
+    assert result[0][1] >= 1
+
+
 def ok(r: Any, code: int = 200) -> dict[str, Any]:
     assert r.status_code == code, r.text
     out: dict[str, Any] = r.json()
@@ -123,6 +180,9 @@ def test_unpromoted_configuration_fails_closed(make_client, make_settings, token
 def test_retention_is_dry_run_only_and_respects_legal_holds(client, token) -> None:  # type: ignore[no-untyped-def]
     rules = ok(client.get("/api/v1/admin/retention-rules", headers=token(TADMIN)))["items"]
     assert {r["status"] for r in rules} == {"NOT_SET"} and all(r["retention_days"] is None for r in rules)
+    note_rule = next(rule for rule in rules if rule["record_class"] == "case_notes")
+    assert note_rule["deletion_method"] == "not-implemented"
+    assert "not implemented" in note_rule["note"]
     dry = ok(client.post("/api/v1/admin/retention/evaluate", headers=token(TADMIN)))
     assert dry["dry_run"] and not dry["deletion_executed"] and dry["eligible"] == []
     case_id = ingest(client, token)["case_id"]
@@ -287,7 +347,7 @@ def test_retention_terminal_case_eligibility_matrix(client, token, db_url) -> No
 
 
 @pytest.mark.req("FR-039", "DIR-034", "SPR-024")
-def test_retention_document_content_execution_is_safe_and_idempotent(
+def test_document_retention_fails_closed_even_when_config_enabled(
     client,
     make_client,
     token,
@@ -300,6 +360,7 @@ def test_retention_document_content_execution_is_safe_and_idempotent(
     from sqlalchemy import select
 
     from finagent.database.models import (
+        AuditEvent,
         Case,
         Document,
         DocumentExtraction,
@@ -310,7 +371,7 @@ def test_retention_document_content_execution_is_safe_and_idempotent(
         RetentionRule,
     )
     from finagent.database.session import session_factory, transaction
-    from finagent.documents.storage import BlobNotFoundError, new_key
+    from finagent.documents.storage import new_key
 
     # ------------------------------------------------------------------
     # Default configuration must refuse destructive retention.
@@ -597,141 +658,40 @@ def test_retention_document_content_execution_is_safe_and_idempotent(
 
     assert hold["active"] is True
 
-    result = ok(
-        enabled.post(
-            "/api/v1/admin/retention/execute",
-            headers=token(TADMIN),
-        )
-    )
+    # The unsafe blob deletion path stays disabled even if its legacy flag is set.
+    for _ in range(2):
+        refused = enabled.post("/api/v1/admin/retention/execute", headers=token(TADMIN))
+        assert refused.status_code != 200
+        assert refused.json()["error"]["code"] == "FEATURE_DISABLED"
 
-    assert result["dry_run"] is False
-    assert result["execution_enabled"] is True
-    assert result["record_class"] == "document_content"
-    assert result["deletion_executed"] is True
-
-    assert result["eligible"] == 1
-    assert result["held"] == 1
-    assert result["cases_processed"] == 1
-    assert result["blobs_deleted"] == 1
-    assert result["extractions_purged"] == 1
-    assert result["fields_purged"] == 1
-
-    # External purge happened.
-    with pytest.raises(BlobNotFoundError):
-        store.get(purge_key)
-
-    # Active hold preserved its external object.
+    assert store.get(purge_key) == purge_bytes
     assert store.get(held_key) == held_bytes
-
-    # Database sensitive payload was purged, but lineage/hash metadata remains.
     with transaction(factory) as session:
-        purge_version_after = session.get(
-            DocumentVersion,
-            purge_version_id,
-        )
-        held_version_after = session.get(
-            DocumentVersion,
-            held_version_id,
-        )
-
-        purge_extraction_after = session.get(
-            DocumentExtraction,
-            purge_extraction_id,
-        )
-        held_extraction_after = session.get(
-            DocumentExtraction,
-            held_extraction_id,
-        )
-
-        purge_field_after = session.get(
-            DocumentField,
-            purge_field_id,
-        )
-        held_field_after = session.get(
-            DocumentField,
-            held_field_id,
-        )
-
-        assert purge_version_after is not None
-        assert purge_version_after.storage_key is None
-        assert purge_version_after.sha256 == purge_sha
-
-        # Immutable/versioned parent metadata remains, but its legacy
-        # sensitive columns stay scrubbed after migration 0011.
-        assert purge_extraction_after is not None
-        assert purge_extraction_after.segments is None
-
-        assert purge_field_after is not None
-        assert purge_field_after.value_text is None
-
-        purge_extraction_payload_after = session.scalar(
-            select(DocumentExtractionPayload).where(
-                DocumentExtractionPayload.extraction_id == purge_extraction_id,
+        purge_version_after = session.get(DocumentVersion, purge_version_id)
+        held_version_after = session.get(DocumentVersion, held_version_id)
+        assert purge_version_after is not None and purge_version_after.storage_key == purge_key
+        assert held_version_after is not None and held_version_after.storage_key == held_key
+        assert purge_version_after.sha256 == purge_sha and held_version_after.sha256 == held_sha
+        assert not session.scalars(
+            select(AuditEvent).where(
+                AuditEvent.case_id.in_([uuid.UUID(purge_case_id), uuid.UUID(held_case_id)]),
+                AuditEvent.action == "RETENTION_DOCUMENT_CONTENT_PURGED",
             )
-        )
-        purge_field_payload_after = session.scalar(
-            select(DocumentFieldPayload).where(
-                DocumentFieldPayload.field_id == purge_field_id,
+        ).all()
+        for extraction_id in (purge_extraction_id, held_extraction_id):
+            assert (
+                session.scalar(
+                    select(DocumentExtractionPayload).where(
+                        DocumentExtractionPayload.extraction_id == extraction_id
+                    )
+                )
+                is not None
             )
-        )
-
-        assert purge_extraction_payload_after is None
-        assert purge_field_payload_after is None
-
-        assert held_version_after is not None
-        assert held_version_after.storage_key == held_key
-        assert held_version_after.sha256 == held_sha
-
-        assert held_extraction_after is not None
-        assert held_extraction_after.segments is None
-
-        assert held_field_after is not None
-        assert held_field_after.value_text is None
-
-        held_extraction_payload_after = session.scalar(
-            select(DocumentExtractionPayload).where(
-                DocumentExtractionPayload.extraction_id == held_extraction_id,
+        for field_id in (purge_field_id, held_field_id):
+            assert (
+                session.scalar(select(DocumentFieldPayload).where(DocumentFieldPayload.field_id == field_id))
+                is not None
             )
-        )
-        held_field_payload_after = session.scalar(
-            select(DocumentFieldPayload).where(
-                DocumentFieldPayload.field_id == held_field_id,
-            )
-        )
-
-        assert held_extraction_payload_after is not None
-        assert held_extraction_payload_after.segments == [
-            {
-                "page": 1,
-                "text": "SYNTHETIC held extracted text",
-            }
-        ]
-
-        assert held_field_payload_after is not None
-        assert held_field_payload_after.value_text == "SYNTHETIC Held Person"
-
-    # Retry must be safe: the already-purged case remains eligible by age,
-    # but there is no remaining sensitive payload or blob to delete.
-    retry = ok(
-        enabled.post(
-            "/api/v1/admin/retention/execute",
-            headers=token(TADMIN),
-        )
-    )
-
-    assert retry["eligible"] == 1
-    assert retry["held"] == 1
-    assert retry["deletion_executed"] is False
-    assert retry["blobs_deleted"] == 0
-    assert retry["extractions_purged"] == 0
-    assert retry["fields_purged"] == 0
-
-    with pytest.raises(BlobNotFoundError):
-        store.get(purge_key)
-
-    assert store.get(held_key) == held_bytes
-
-    print("RETENTION_DOCUMENT_CONTENT_PURGE_PASSED")
 
 
 @pytest.mark.req("FR-039", "DIR-034", "SPR-024")

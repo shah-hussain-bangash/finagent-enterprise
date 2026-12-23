@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { CaseAssignmentForm } from "@/components/CaseAssignmentForm";
+import { CasePriorityForm } from "@/components/CasePriorityForm";
+import { safeCaseReturn } from "@/lib/case-return";
 import Link from "next/link";
-import { resumeRun, updateCase } from "@/app/actions";
+import { CaseStatusForm } from "@/components/CaseStatusForm";
+import { ResumeWorkflowForm } from "@/components/ResumeWorkflowForm";
 import { StartInvestigationForm } from "@/components/StartInvestigationForm";
+import { CaseNoteForm } from "@/components/CaseNoteForm";
+import { CaseNoteSearch } from "@/components/CaseNoteSearch";
 import { ReopenCaseForm } from "@/components/ReopenCaseForm";
 import { StatusBadge } from "@/components/StatusBadge";
-import { SubmitButton } from "@/components/SubmitButton";
 import { Empty, ErrorState, Field, Flash, Tabs, When } from "@/components/ui";
 import { type CaseStatus, load } from "@/lib/api";
 import { requireSession } from "@/lib/session";
+import { caseNotePath } from "@/lib/case-note-path";
 
 export interface CaseDetail {
   case_id: string;
@@ -24,6 +30,12 @@ export interface CaseDetail {
   due_at: string | null;
   record_version: number;
   can_reopen: boolean;
+  can_add_notes?: boolean;
+  notes_require_mfa?: boolean;
+  can_reassign?: boolean;
+  reassignment_requires_mfa?: boolean;
+  can_change_block_status?: boolean;
+  block_status_requires_mfa?: boolean;
   reopening_requires_mfa: boolean;
   blocked_reason: string | null;
   blocked_owner_role: string | null;
@@ -48,20 +60,35 @@ export default async function CaseOverview({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  await requireSession();
   const { id } = await params;
   const sp = await searchParams;
-  const { data: c, error } = await load<CaseDetail>(`/api/v1/cases/${id}`);
+  const before = typeof sp.notes_before === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.notes_before) ? sp.notes_before : null;
+  const focus = typeof sp.notes_focus === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.notes_focus) ? sp.notes_focus : null;
+  const requestedQueue = safeCaseReturn(sp.queue);
+  const isInbox = requestedQueue === "/alerts/inbox" || requestedQueue?.startsWith("/alerts/inbox?");
+  const queueHref = requestedQueue === "/cases" || requestedQueue?.startsWith("/cases?") || isInbox ? requestedQueue! : "/cases";
+  const context = requestedQueue && (isInbox || requestedQueue === "/cases" || requestedQueue.startsWith("/cases?")) ? queueHref : null;
+  const returnPath = caseNotePath(id, context, focus ? { key: "notes_focus", id: focus } : before ? { key: "notes_before", id: before } : undefined);
+  await requireSession(returnPath);
+  const conflict = typeof sp.error === "string" && sp.error.startsWith("VERSION_CONFLICT:");
+  const uncertainAction = conflict || (typeof sp.error === "string" && sp.error.startsWith("CONNECTION_ERROR:"));
+  const { data: c, error } = await load<CaseDetail>(`/api/v1/cases/${id}`, returnPath);
   if (error) return <ErrorState error={error} what="Case" />;
-  const runs = await load<{ items: RunView[] }>(`/api/v1/cases/${id}/workflows`);
+  const runs = await load<{ items: RunView[] }>(`/api/v1/cases/${id}/workflows`, returnPath);
+  const notesQuery = focus ? `?at=${focus}` : before ? `?before=${before}` : "";
+  const notes = await load<{ items: { note_id: string; author_id: string; body: string | null; created_at: string; follow_up_to: string | null }[]; has_more: boolean; next_before: string | null }>(`/api/v1/cases/${id}/notes${notesQuery}`, returnPath);
   const active = runs.data?.items.find((r) => !["SUCCEEDED", "FAILED", "CANCELLED"].includes(r.status));
   return (
-    <section aria-labelledby="h">
-      <p><Link href="/cases">← Back to case queue</Link></p>
-      <h1 id="h">Case {c.case_id.slice(0, 8)} <StatusBadge status={c.status} /></h1>
-      <p><Link href={`/workspace/case-overview?${new URLSearchParams({ case: c.case_id })}`}>Open connected investigation overview →</Link></p>
-      <Tabs caseId={id} active="" />
+    <section className="case-journey" aria-labelledby="h">
+      <header className="case-page-heading">
+        <p className="portal-eyebrow">INVESTIGATION / CASE OVERVIEW</p>
+        <h1 id="h">Case {c.case_id.slice(0, 8)} <StatusBadge status={c.status} /></h1>
+        <p>Review the case details, investigation runs and recorded activity.</p>
+        <div className="case-heading-links"><Link href={queueHref}>← Back to {isInbox ? "alert inbox" : "case queue"}</Link><Link href={`/workspace/case-overview?${new URLSearchParams({ case: c.case_id })}`}>Open connected investigation overview →</Link></div>
+      </header>
+      <Tabs caseId={id} active="" queue={requestedQueue} />
       <Flash ok={sp.ok} error={sp.error} />
+      {uncertainAction && <p className="warn" role="status">{conflict ? "The case changed while you were working. Review the latest case before another action." : "Check the recorded case before another action."} <a href={`/cases/${id}?${new URLSearchParams({queue: queueHref})}`}>Reload case</a></p>}
       {c.status === "BLOCKED" ? (
         <p className="warn" role="status"><strong>Blocked:</strong> {c.blocked_reason} (owner: {c.blocked_owner_role})</p>
       ) : null}
@@ -80,13 +107,17 @@ export default async function CaseOverview({ params, searchParams }: {
         </dl>
       </div>
 
+      {!uncertainAction && c.can_reassign && (c.reassignment_requires_mfa
+        ? <p className="warn">Changing assignments or priority requires additional authentication. <Link href="/security">Open account security</Link></p>
+        : <div className="case-supervisor-controls"><CaseAssignmentForm caseId={id} recordVersion={c.record_version} analystId={c.assigned_analyst_id} reviewerId={c.assigned_reviewer_id} queueHref={queueHref} /><CasePriorityForm caseId={id} recordVersion={c.record_version} priority={c.priority} queueHref={queueHref} /></div>)}
+
       <h2>Investigation runs</h2>
       {runs.error ? <ErrorState error={runs.error} what="Runs" /> : null}
       {runs.data && runs.data.items.length === 0 ? <Empty>No investigation has been started.</Empty> : null}
       {runs.data && runs.data.items.length > 0 ? (
         <div className="case-run-table" role="region" aria-label="Investigation runs table" tabIndex={0}><table>
           <caption>Recorded investigation runs</caption>
-          <thead><tr><th>Run</th><th>Status</th><th>Reason / next action</th><th>Started</th></tr></thead>
+          <thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Reason / next action</th><th scope="col">Started</th></tr></thead>
           <tbody>
             {runs.data.items.map((r) => (
               <tr key={r.run_id}>
@@ -99,42 +130,21 @@ export default async function CaseOverview({ params, searchParams }: {
           </tbody>
         </table></div>
       ) : null}
-      {runs.data && !active && ["ASSIGNED", "INVESTIGATING", "REWORK"].includes(c.status) ? (
+      {!uncertainAction && runs.data && !active && ["ASSIGNED", "INVESTIGATING", "REWORK"].includes(c.status) ? (
         <StartInvestigationForm caseId={id} requestKey={randomUUID()} />
       ) : null}
-      {active?.status === "WAITING_EVIDENCE" ? (
-        <form action={resumeRun} className="stack panel">
-          <input type="hidden" name="run_id" value={active.run_id} />
-          <input type="hidden" name="action" value="EVIDENCE_SUPPLIED" />
-          <input type="hidden" name="back" value={`/cases/${id}`} />
-          <label htmlFor="reason">What changed (required)</label>
-          <input id="reason" name="reason" required minLength={5} maxLength={300} />
-          <SubmitButton>Evidence supplied - continue</SubmitButton>
-        </form>
+      {!uncertainAction && active?.status === "WAITING_EVIDENCE" ? (
+        <ResumeWorkflowForm runId={active.run_id} action="EVIDENCE_SUPPLIED" returnPath={`/cases/${id}`} label="What changed (required)" button="Evidence supplied - continue" />
       ) : null}
-      {active?.status === "WAITING_REVIEW" && ["INVESTIGATING", "REWORK"].includes(c.status) ? (
-        <form action={resumeRun} className="stack panel">
-          <input type="hidden" name="run_id" value={active.run_id} />
-          <input type="hidden" name="action" value="REANALYZE" />
-          <input type="hidden" name="back" value={`/cases/${id}`} />
-          <label htmlFor="reanalyze">Re-analyse with fresh evidence (reason)</label>
-          <input id="reanalyze" name="reason" required minLength={5} maxLength={300} />
-          <SubmitButton>Re-run evidence and analysis</SubmitButton>
-        </form>
+      {!uncertainAction && active?.status === "WAITING_REVIEW" && ["INVESTIGATING", "REWORK"].includes(c.status) ? (
+        <ResumeWorkflowForm runId={active.run_id} action="REANALYZE" returnPath={`/cases/${id}`} label="Re-analyse with fresh evidence (reason)" button="Re-run evidence and analysis" />
       ) : null}
-      {["INVESTIGATING", "BLOCKED"].includes(c.status) ? (
-        <form action={updateCase} className="inline panel">
-          <input type="hidden" name="case_id" value={id} />
-          <input type="hidden" name="record_version" value={c.record_version} />
-          <input type="hidden" name="status" value={c.status === "BLOCKED" ? "INVESTIGATING" : "BLOCKED"} />
-          {c.status === "INVESTIGATING" ? <input type="hidden" name="blocked_owner_role" value="ANALYST" /> : null}
-          <label htmlFor="creason">{c.status === "BLOCKED" ? "Resolve block" : "Block case"}: reason</label>
-          <input id="creason" name="reason" required minLength={3} maxLength={300} />
-          <SubmitButton>{c.status === "BLOCKED" ? "Resume investigation" : "Mark blocked"}</SubmitButton>
-        </form>
-      ) : null}
+      {!uncertainAction && c.can_change_block_status && (c.block_status_requires_mfa
+        ? <p className="warn">Additional authentication is required to change the case block status. <Link href="/security">Open account security</Link></p>
+        : <CaseStatusForm caseId={id} recordVersion={c.record_version} blocked={c.status === "BLOCKED"} queueHref={queueHref} />)}
+      {!uncertainAction && ["INVESTIGATING", "BLOCKED"].includes(c.status) && c.can_change_block_status === undefined && <p className="muted">Case status controls are unavailable until the connected service provides access information.</p>}
 
-      {c.status === "COMPLETED" && c.can_reopen ? (
+      {!uncertainAction && c.status === "COMPLETED" && c.can_reopen ? (
         <div className="panel" aria-labelledby="reopen-heading">
           <h2 id="reopen-heading">Reopen completed case</h2>
           <p id="reopen-help">
@@ -154,6 +164,14 @@ export default async function CaseOverview({ params, searchParams }: {
           )}
         </div>
       ) : null}
+
+      <h2 id="case-notes">Case notes</h2>
+      {notes.data && <CaseNoteSearch caseId={id} queue={context} />}
+      {notes.error && <ErrorState error={notes.error} what="Case notes" />}
+      {((sp.notes_before && !before) || (sp.notes_focus && !focus)) && <p role="alert">The notes page reference is invalid; showing the available notes.</p>}
+      {notes.data && <>{notes.data.items.length === 0 ? <Empty>{before ? "No older notes were returned." : "No case notes have been recorded."}</Empty> : <ol>{notes.data.items.map((note) => <li key={note.note_id} id={`note-${note.note_id}`}><p style={{whiteSpace: "pre-wrap"}}>{note.body ?? "Note content is unavailable."}</p><small>Note {note.note_id.slice(0, 8)} · Author {note.author_id} · <When iso={note.created_at} />{note.follow_up_to && <> · <Link href={`${caseNotePath(id, context, { key: "notes_focus", id: note.follow_up_to })}#note-${note.follow_up_to}`}>Open original note {note.follow_up_to.slice(0, 8)}</Link></>}</small></li>)}</ol>}{notes.data.has_more && notes.data.next_before && <p><Link href={`${caseNotePath(id, context, { key: "notes_before", id: notes.data.next_before })}#case-notes`}>Older notes →</Link></p>}{(before || focus) && <p><Link href={`${caseNotePath(id, context)}#case-notes`}>← Latest notes</Link></p>}</>}
+      {notes.data && c.can_add_notes && !uncertainAction && <CaseNoteForm caseId={id} noteId={randomUUID()} previousNotes={notes.data.items} queue={context} />}
+      {notes.data && c.notes_require_mfa && <p className="warn">Additional authentication is required to add a note. <Link href="/security">Open account security</Link></p>}
 
       <h2>Status timeline</h2>
       <ol>

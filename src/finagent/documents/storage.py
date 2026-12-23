@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import uuid
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -25,6 +27,14 @@ _KEY = re.compile(r"^[0-9a-f-]{36}/[a-z][a-z0-9-]{1,31}/[0-9a-f-]{36}$")
 
 class BlobNotFoundError(Exception):
     pass
+
+
+class BlobPresence(StrEnum):
+    """Presence of the current object only, never proof of permanent deletion."""
+
+    PRESENT = "PRESENT"
+    ABSENT = "ABSENT"
+    UNKNOWN = "UNKNOWN"
 
 
 def new_key(tenant_id: uuid.UUID, namespace: str) -> str:
@@ -46,6 +56,8 @@ class BlobStore(Protocol):
     def get(self, key: str) -> bytes: ...
 
     def delete(self, key: str) -> None: ...
+
+    def probe_current(self, key: str) -> BlobPresence: ...
 
 
 class LocalBlobStore:
@@ -77,6 +89,23 @@ class LocalBlobStore:
         path = self._path(key)
         if path.exists():
             path.unlink()
+
+    def probe_current(self, key: str) -> BlobPresence:
+        """Inspect local metadata only; an unavailable root is not evidence of absence."""
+        try:
+            path = self._path(key)
+            if not stat.S_ISDIR(self._root.stat().st_mode):
+                return BlobPresence.UNKNOWN
+            return BlobPresence.PRESENT if stat.S_ISREG(path.stat().st_mode) else BlobPresence.UNKNOWN
+        except FileNotFoundError:
+            try:
+                return (
+                    BlobPresence.ABSENT if stat.S_ISDIR(self._root.stat().st_mode) else BlobPresence.UNKNOWN
+                )
+            except OSError:
+                return BlobPresence.UNKNOWN
+        except OSError:
+            return BlobPresence.UNKNOWN
 
 
 class AzureBlobStore:
@@ -115,3 +144,16 @@ class AzureBlobStore:
             self._container.delete_blob(key)
         except ResourceNotFoundError:
             return
+
+    def probe_current(self, key: str) -> BlobPresence:
+        """Check only the current blob; a missing response cannot prove permanent erasure."""
+        from azure.core.exceptions import AzureError
+
+        if not _KEY.fullmatch(key):
+            raise ValueError("invalid storage key")
+        try:
+            self._container.get_blob_client(key).get_blob_properties()
+            return BlobPresence.PRESENT
+        except (AzureError, OSError):
+            # This includes 404: versions and soft-deleted blobs may still exist.
+            return BlobPresence.UNKNOWN

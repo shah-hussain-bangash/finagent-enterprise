@@ -337,7 +337,16 @@ def case_status_operation(
 ) -> dict[str, Any]:
     bank = _bank(authorization)
     found = STATE.case_status_ops.get((bank.key, idempotency_key))
-    return _envelope(request, {"state": "APPLIED" if found else "NOT_FOUND"})
+    if found is None:
+        return _envelope(request, {"state": "NOT_FOUND"})
+    return _envelope(
+        request,
+        {
+            "state": "APPLIED",
+            "case_ref": found["response"]["case_ref"],
+            "status": found["response"]["status"],
+        },
+    )
 
 
 @app.post("/v1/notifications", status_code=202)

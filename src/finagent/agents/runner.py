@@ -64,7 +64,9 @@ CitationChecker = Callable[[JsonDict, str], tuple[bool, list[str]]]
 COMPLIANCE_QUERIES = {
     "STRUCTURING_PATTERN": ("repeated cash deposits just below the reporting threshold indicator"),
     "TURNOVER_ABOVE_EXPECTED": ("activity inconsistent with expected turnover review"),
-    "LARGE_OUTGOING_TRANSFER": ("large outgoing transfer after cash deposits"),
+    # Legacy identifier retained for evaluation compatibility; the calculation checks a debit,
+    # not the payment channel or its order relative to deposits.
+    "LARGE_OUTGOING_TRANSFER": ("posted debit at or above the synthetic reporting threshold"),
 }
 
 KYC_QUERY = "proof of address must be dated within days of the review"
@@ -126,9 +128,9 @@ def _input(
         task=task,
         evidence=EvidenceBundle(
             snapshot_id=str(facts.snapshot.id),
-            completeness_status=facts.snapshot.completeness_status,
+            completeness_status=facts.effective_completeness,
             evidence_refs=[EvidenceRef.model_validate(ref) for ref in refs],
-            known_gaps=list(facts.snapshot.gaps),
+            known_gaps=facts.gaps,
         ),
         facts=data,
         policy_configuration={
@@ -327,6 +329,19 @@ def _finish(
         JsonDict,
         output.limitations.model_dump(),
     )
+    required_codes = {
+        "AG-AML": {"TRANSACTION_WINDOW_UNVERIFIED"},
+        "CAP-DOCUMENT": {
+            "DOCUMENT_FIELDS_UNAVAILABLE",
+            "DOCUMENT_SUMMARY_TRUNCATED",
+            "DOCUMENT_FIELDS_CONFLICTING",
+            "DOCUMENT_FIELDS_INVALID_FORMAT",
+        },
+    }.get(cap_id, set())
+    if required_codes and report.passed:
+        required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]
+        current_missing = cast(list[str], limitations["missing_evidence"])
+        limitations["missing_evidence"] = list(dict.fromkeys([*required_limits, *current_missing]))[:50]
 
     stored: JsonDict = {
         "findings": report.accepted,
@@ -424,16 +439,31 @@ def run_simple(
 
     extra: set[Decimal] = facts.checklist_numbers if cap_id == "AG-KYC" else set()
 
+    report = validate_output(output, _ctx(facts, extra=extra))
+    required_codes = {
+        "AG-AML": {"TRANSACTION_WINDOW_UNVERIFIED"},
+        "CAP-DOCUMENT": {
+            "DOCUMENT_FIELDS_UNAVAILABLE",
+            "DOCUMENT_SUMMARY_TRUNCATED",
+            "DOCUMENT_FIELDS_CONFLICTING",
+            "DOCUMENT_FIELDS_INVALID_FORMAT",
+        },
+    }.get(cap_id, set())
+    if (
+        required_codes
+        and report.status == "SUCCEEDED"
+        and any(gap.get("code") in required_codes for gap in facts.gaps)
+    ):
+        report.status = "PARTIAL"
+        report.notes.append("Status downgraded to PARTIAL: evidence limitations require review.")
+
     return _finish(
         cap_id,
         facts,
         scope,
         output,
         usage,
-        validate_output(
-            output,
-            _ctx(facts, extra=extra),
-        ),
+        report,
     )
 
 
@@ -579,7 +609,16 @@ def run_report(
                 "capability_id": upstream_result.capability_id,
             }
 
-    missing: list[str] = []
+    required_codes = {
+        "TRANSACTION_WINDOW_UNVERIFIED",
+        "DOCUMENT_FIELDS_UNAVAILABLE",
+        "DOCUMENT_FIELDS_CONFLICTING",
+        "DOCUMENT_FIELDS_INVALID_FORMAT",
+        "DOCUMENT_SUMMARY_TRUNCATED",
+    }
+    required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]
+    missing: list[str] = [str(gap["detail"]) for gap in facts.runtime_gaps]
+    missing += [str(gap["detail"]) for gap in facts.snapshot.gaps if gap.get("code") in required_codes]
 
     for upstream_result in upstream:
         missing += list(
@@ -614,7 +653,7 @@ def run_report(
         "missing_evidence": missing_evidence,
         "upstream_statuses": sorted({item.status for item in upstream}),
         "snapshot_version": facts.snapshot.version_no,
-        "snapshot_completeness": (facts.snapshot.completeness_status),
+        "snapshot_completeness": facts.effective_completeness,
         "sources": sources,
     }
 
@@ -655,7 +694,7 @@ def run_report(
         ),
         "evidence_scope": (
             f"Evidence snapshot version {facts.snapshot.version_no} "
-            + f"({facts.snapshot.completeness_status}); "
+            + f"({facts.effective_completeness}); "
             + f"sources: {', '.join(sources)}."
         ),
     }
@@ -677,7 +716,9 @@ def run_report(
         },
     )
 
-    if report.status == "SUCCEEDED" and any(item.status != "SUCCEEDED" for item in upstream):
+    if report.status == "SUCCEEDED" and (
+        required_limits or any(item.status != "SUCCEEDED" for item in upstream)
+    ):
         report.status = "PARTIAL"
 
     retain_content = report.passed and report.status in (
@@ -699,6 +740,15 @@ def run_report(
             "unresolved_questions": [],
         }
     )
+    if retain_content:
+        # These are produced by deterministic code, not the model. Preserve them in the
+        # saved report even when the model omits them, without trusting model-added text.
+        validated_questions = cast(list[str], limitations["unresolved_questions"])
+        limitations["unresolved_questions"] = list(
+            dict.fromkeys([*facts.calcs.disclosures, *validated_questions])
+        )[:50]
+        validated_missing = cast(list[str], limitations["missing_evidence"])
+        limitations["missing_evidence"] = list(dict.fromkeys([*required_limits, *validated_missing]))[:50]
 
     stored: JsonDict = {
         "sections": sections,

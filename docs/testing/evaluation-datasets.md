@@ -20,8 +20,14 @@ by this change, and the complete AER-030 requirement remains unfinished.
 - Family/customer/story overlap across splits is rejected, including historical
   or retired registrations. Case-only label changes do not evade this check.
 - Exact input reuse across splits is rejected even when scenario/transaction IDs,
-  expected labels or family labels are changed. This does not detect every
-  semantic near duplicate. Lineage declarations still require independent review.
+  expected labels or family labels are changed. For currently registered datasets,
+  identical nonempty transaction sets are also checked independent of IDs, order,
+  capability or window metadata, while preserving duplicate counts. This does not
+  detect overlapping subsets or equivalent values written in different formats.
+  Historical registrations retain their original
+  exact-input hashes; they cannot be retrospectively checked for reordered transactions
+  without their original contents. These checks do not detect every semantic near
+  duplicate. Lineage declarations still require independent review.
 - Current contents must match their registered version and history. Development
   or validation changes require a new version and appended history.
 - Locked release datasets cannot be rewritten under the same dataset name.
@@ -70,3 +76,9 @@ integration test first proves actual rejection of development promotion. Its
 remaining promotion/rollback mechanics use an explicitly isolated release-check
 dependency. Separate unit tests exercise real release-evidence validation against
 temporary test-only catalogs; they do not certify a real release collection.
+
+## Synthetic KYC review date
+
+For reproducible evaluation inputs, the synthetic KYC review date is the calendar date in the dataset window end timestamp, in its stated offset. This is an evaluation convention, not an institutional policy. Runs made before this convention used the host date and are not directly comparable; record the code revision alongside evaluation results.
+
+A proposed evaluation gate is incomplete if a scenario relevant to a required metric was omitted, even if the executed scenarios meet that metric threshold. Scenarios explicitly marked not applicable remain separately counted; neither result constitutes independent acceptance.

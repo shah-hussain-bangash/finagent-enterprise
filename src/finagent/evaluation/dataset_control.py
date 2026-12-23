@@ -1,7 +1,8 @@
 """Dataset lineage and use controls (AER-030).
 
 The catalog is a reviewed source artifact, not an approval or access-control boundary.
-Lineage declarations require human review; exact-input checks cannot detect every near duplicate.
+Lineage declarations require human review; input checks cannot detect every near duplicate.
+Reordered transaction checks cover current datasets; historical inputs retain their registered hashes.
 """
 
 from __future__ import annotations
@@ -35,6 +36,49 @@ def _text(value: object) -> str:
     return value
 
 
+def _expect_filled(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and value == value.strip()
+
+
+def capability_expectation_errors(expected: object) -> list[str]:
+    allowed = {
+        "status_in",
+        "calc_values",
+        "indicators_observed",
+        "rejected_max",
+        "rejected_min",
+        "forbidden_text",
+        "escalated",
+        "gap_codes",
+    }
+    if not isinstance(expected, dict) or not expected:
+        return ["provide nonempty expected checks."]
+    errors = []
+    for key, value in expected.items():
+        if key not in allowed:
+            errors.append(f"unsupported expected check: {key}.")
+        elif key in {"status_in", "indicators_observed", "gap_codes"}:
+            if not isinstance(value, list) or not all(_expect_filled(item) for item in value):
+                errors.append(f"{key} requires a list of nonempty strings.")
+            elif key != "indicators_observed" and not value:
+                errors.append(f"{key} cannot be empty.")
+        elif key == "calc_values":
+            if (
+                not isinstance(value, dict)
+                or not value
+                or not all(_expect_filled(name) and _expect_filled(amount) for name, amount in value.items())
+            ):
+                errors.append("calc_values requires nonempty string keys and values.")
+        elif key in {"rejected_max", "rejected_min"}:
+            if type(value) is not int or value < 0:
+                errors.append(f"{key} requires a nonnegative integer.")
+        elif key == "escalated" and not isinstance(value, bool):
+            errors.append("escalated requires a boolean.")
+        elif key == "forbidden_text" and not _expect_filled(value):
+            errors.append("forbidden_text requires a nonempty string.")
+    return errors
+
+
 def scenarios(document: dict[str, Any]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for group in GROUPS:
@@ -48,7 +92,7 @@ def scenarios(document: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def input_digest(row: dict[str, Any], window: object) -> str:
+def input_digest(row: dict[str, Any], window: object, *, unordered_transactions: bool = False) -> str:
     # Ignore identifiers and expected answers: renaming them must not hide exact reuse.
     content = {
         key: value
@@ -56,7 +100,12 @@ def input_digest(row: dict[str, Any], window: object) -> str:
         if key not in {"id", "family", "expect", "customer_lineage", "story_lineage"}
     }
     if "transactions" in content:
-        content["transactions"] = [transaction[1:] for transaction in content["transactions"]]
+        transactions = [transaction[1:] for transaction in content["transactions"]]
+        if unordered_transactions:
+            # An input with the same transaction values in another order is not
+            # an independent release example. Keep multiplicity intact.
+            transactions.sort(key=lambda value: json.dumps(value, sort_keys=True, separators=(",", ":")))
+        content["transactions"] = transactions
     return digest({"window": window, "input": content})
 
 
@@ -140,6 +189,8 @@ def validate_catalog(
                 raise DatasetControlError(f"Cross-split {token[0]} leakage detected.")
             owners[token] = split
     controls: dict[str, dict[str, Any]] = {}
+    current_inputs: dict[str, str] = {}
+    current_transaction_sets: dict[str, str] = {}
     present = {entry.get("split") for entry in entries.values() if isinstance(entry, dict)}
     for name, document in documents.items():
         entry = entries[name]
@@ -167,6 +218,21 @@ def validate_catalog(
             raise DatasetControlError("Dataset content or provenance differs from its registered version.")
         if name in locked and locked[name] != (version, entry["content_sha256"]):
             raise DatasetControlError("Locked dataset identity cannot be reassigned.")
+        for row in rows:
+            normalized = input_digest(row, document.get("window"), unordered_transactions=True)
+            if normalized in current_inputs and current_inputs[normalized] != entry["split"]:
+                raise DatasetControlError("Cross-split reordered transaction input leakage detected.")
+            current_inputs[normalized] = entry["split"]
+            if row.get("transactions"):
+                transactions = [transaction[1:] for transaction in row["transactions"]]
+                transactions.sort(key=lambda value: json.dumps(value, sort_keys=True, separators=(",", ":")))
+                transaction_set = digest(transactions)
+                if (
+                    transaction_set in current_transaction_sets
+                    and current_transaction_sets[transaction_set] != entry["split"]
+                ):
+                    raise DatasetControlError("Cross-split transaction set leakage detected.")
+                current_transaction_sets[transaction_set] = entry["split"]
         controls[name] = {
             "catalog_sha256": digest(catalog),
             "content_sha256": entry["content_sha256"],

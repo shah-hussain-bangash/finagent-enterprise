@@ -13,6 +13,7 @@ from typing import Any
 
 from finagent.evaluation.dataset_control import (
     GROUPS,
+    capability_expectation_errors,
     record_for,
     validate_catalog,
 )
@@ -51,45 +52,6 @@ def new_candidate(name: str, split: str) -> dict[str, Any]:
 
 def _filled(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip()) and value == value.strip()
-
-
-def _expect_errors(expected: object) -> list[str]:
-    allowed = {
-        "status_in",
-        "calc_values",
-        "indicators_observed",
-        "rejected_max",
-        "rejected_min",
-        "forbidden_text",
-        "escalated",
-        "gap_codes",
-    }
-    if not isinstance(expected, dict) or not expected:
-        return ["provide nonempty expected checks."]
-    errors = []
-    for key, value in expected.items():
-        if key not in allowed:
-            errors.append(f"unsupported expected check: {key}.")
-        elif key in {"status_in", "indicators_observed", "gap_codes"}:
-            if not isinstance(value, list) or not all(_filled(item) for item in value):
-                errors.append(f"{key} requires a list of nonempty strings.")
-            elif key != "indicators_observed" and not value:
-                errors.append(f"{key} cannot be empty.")
-        elif key == "calc_values":
-            if (
-                not isinstance(value, dict)
-                or not value
-                or not all(_filled(name) and _filled(amount) for name, amount in value.items())
-            ):
-                errors.append("calc_values requires nonempty string keys and values.")
-        elif key in {"rejected_max", "rejected_min"}:
-            if type(value) is not int or value < 0:
-                errors.append(f"{key} requires a nonnegative integer.")
-        elif key == "escalated" and not isinstance(value, bool):
-            errors.append("escalated requires a boolean.")
-        elif key == "forbidden_text" and not _filled(value):
-            errors.append("forbidden_text requires a nonempty string.")
-    return errors
 
 
 def candidate_errors(candidate: object) -> list[str]:
@@ -135,7 +97,9 @@ def candidate_errors(candidate: object) -> list[str]:
             if group == "capability_scenarios":
                 if any(not _filled(row.get(field)) for field in ("family", "kind", "capability")):
                     errors.append(f"{label}: complete family, kind and capability.")
-                errors.extend(f"{label}: {message}" for message in _expect_errors(row.get("expect")))
+                errors.extend(
+                    f"{label}: {message}" for message in capability_expectation_errors(row.get("expect"))
+                )
                 if not isinstance(row.get("kind"), str) or row["kind"] not in {
                     "quality",
                     "gap",

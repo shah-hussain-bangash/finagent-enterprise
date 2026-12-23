@@ -307,23 +307,58 @@
 - id: connector-param-validation
   control: path parameters cannot traverse or change destination
   file: src/finagent/integrations/http_client.py
-  find: "            if not _PARAM.fullmatch(value):"
+  find: '            if value in (".", "..") or not _PARAM.fullmatch(value):'
   replace: "            if False:"
   tests: [tests/contract/test_connectors.py::test_parameters_cannot_change_path_host_or_traverse]
 
 - id: completeness-cursor
   control: a truncated page sequence is never COMPLETE
   file: src/finagent/integrations/sources.py
-  find: "        if not cursor_done:"
-  replace: "        if False:"
+  find: "        elif not cursor_done:"
+  replace: "        elif False:"
   tests: [tests/contract/test_connectors.py::test_truncated_page_sequence_is_never_labelled_complete]
 
 - id: transaction-dedup
   control: re-sent transactions are de-duplicated
   file: src/finagent/integrations/sources.py
-  find: "                seen.setdefault(tx.source_transaction_id, tx)  # dedupe re-sent items, keep first"
-  replace: "                seen[f\"{tx.source_transaction_id}:{fetched}\"] = tx"
+  find: "                    seen.setdefault(tx.source_transaction_id, tx)  # dedupe identical re-sent items"
+  replace: "                    seen[f\"{tx.source_transaction_id}:{fetched}\"] = tx"
   tests: [tests/contract/test_connectors.py::test_duplicate_items_are_removed_and_counted]
+
+- id: conflicting-transaction-dedup
+  control: conflicting records with the same transaction ID make the window incomplete
+  file: src/finagent/integrations/sources.py
+  find: "                if previous is not None and previous != tx:"
+  replace: "                if False:"
+  tests: [tests/unit/test_transaction_duplicate_completeness.py::test_conflicting_duplicate_is_incomplete_but_identical_replay_is_complete]
+
+- id: restore-server-identity-required
+  control: restore refuses an unverified host server before creating the target
+  file: scripts/backup_restore.py
+  find: '    _verify_same_server(port)'
+  replace: '    pass  # synthetic mutation disables target verification'
+  tests: [tests/unit/test_backup_restore_safety.py::test_restore_refuses_unverified_server_before_creating_target]
+
+- id: restore-must-not-drop-target
+  control: restore never deletes an existing target database
+  file: scripts/backup_restore.py
+  find: "    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
+  replace: "    _run([*psql, f'DROP DATABASE IF EXISTS \"{target}\"'])\n    _run([*psql, f'CREATE DATABASE \"{target}\" OWNER finagent'])"
+  tests: [tests/unit/test_backup_restore_safety.py::test_existing_target_is_never_dropped_or_restored]
+
+- id: restore-stops-on-sql-error
+  control: restore stops after the first SQL error
+  file: scripts/backup_restore.py
+  find: '"--no-owner", "--exit-on-error"'
+  replace: '"--no-owner"'
+  tests: [tests/unit/test_backup_restore_safety.py::test_restore_stops_on_sql_error_and_warns_about_new_target]
+
+- id: backup-must-not-overwrite
+  control: backup never replaces an existing dump
+  file: scripts/backup_restore.py
+  find: '        os.link(staged, out)'
+  replace: '        os.replace(staged, out)'
+  tests: [tests/unit/test_backup_restore_safety.py::test_backup_race_never_replaces_existing_dump]
 
 - id: retry-only-transient
   control: permanent connector errors are never retried
@@ -407,7 +442,7 @@
   control: snapshots and reviewed content are immutable for every role (FR-016)
   file: src/finagent/database/migrations/versions/0005_investigation_domain.py
   find: "    for table in IMMUTABLE_TABLES:\n        op.execute(\n            f\"CREATE TRIGGER"
-  replace: "    for table in ():\n        op.execute(\n            f\"CREATE TRIGGER"
+  replace: "    for table in IMMUTABLE_TABLES:\n        if table in (\"evidence_snapshots\", \"evidence_snapshot_items\"):\n            continue\n        op.execute(\n            f\"CREATE TRIGGER"
   tests: [tests/integration/test_documents_evidence.py::test_snapshots_are_immutable_for_every_role]
 
 - id: conflict-detection
@@ -420,8 +455,8 @@
 - id: material-change-detection
   control: content changes are reported as material (FR-006)
   file: src/finagent/services/evidence_service/items.py
-  find: "    material = current is not None and current.content_hash != content_hash"
-  replace: "    material = False"
+  find: "        content_changed or quality_changed or source_changed or classification_changed or timestamp_regressed"
+  replace: "        False"
   tests: [tests/integration/test_documents_evidence.py::test_refetch_versions_only_on_change_and_flags_material_changes, tests/integration/test_documents_evidence.py::test_field_correction_keeps_original_and_versions_evidence]
 
 # ---------------------------------------------------------------- P7 policy knowledge
@@ -531,6 +566,20 @@
   replace: "    if False:"
   tests: [tests/integration/test_agents.py::test_future_capability_fails_closed_without_any_call]
 
+- id: multi-subject-snapshot-block
+  control: multi-subject investigations do not pass snapshot assessment without per-subject support
+  file: src/finagent/services/evidence_service/snapshots.py
+  find: '    if len(alert.subject_refs) > 1:'
+  replace: '    if False:  # synthetic mutation'
+  tests: [tests/unit/test_multi_subject_calculation_scope.py::test_multi_subject_snapshot_assessment_creates_blocking_gap]
+
+- id: multi-subject-analysis-block
+  control: incomplete multi-subject analysis cannot expose a first-subject total as complete
+  file: src/finagent/agents/prep.py
+  find: '    multi_subject = len(alert.subject_refs) > 1'
+  replace: '    multi_subject = False  # synthetic mutation'
+  tests: [tests/unit/test_multi_subject_calculation_scope.py::test_multi_subject_case_never_reports_first_subject_as_complete]
+
 - id: context-minimization
   control: AML capability context excludes name/DOB/nationality (prompt §11, AER-027)
   file: src/finagent/agents/prep.py
@@ -581,3 +630,185 @@
   find: "            if not promoted:  # fail closed before any provider call (AER-031..034)"
   replace: "            if False:"
   tests: [tests/integration/test_governance.py::test_unpromoted_configuration_fails_closed]
+
+- id: document-retention-guard
+  control: document blob retention remains unavailable even when configured
+  file: src/finagent/services/governance_service/retention.py
+  find: '_DOCUMENT_RETENTION_RECONCILIATION_READY = False'
+  replace: '_DOCUMENT_RETENTION_RECONCILIATION_READY = True'
+  tests: [tests/integration/test_governance.py::test_document_retention_fails_closed_even_when_config_enabled]
+
+- id: evaluation-reordered-input-leakage
+  control: reordered transaction inputs cannot cross current dataset splits
+  file: src/finagent/evaluation/dataset_control.py
+  find: 'input_digest(row, document.get("window"), unordered_transactions=True)'
+  replace: 'input_digest(row, document.get("window"), unordered_transactions=False)'
+  tests: [tests/unit/test_evaluation_dataset_control.py::DatasetControlTests::test_reordered_transaction_values_cannot_cross_splits]
+
+- id: evaluation-shared-transaction-set
+  control: identical transaction sets cannot cross splits through metadata changes
+  file: src/finagent/evaluation/dataset_control.py
+  find: 'transaction_set = digest(transactions)'
+  replace: 'transaction_set = digest([name, transactions])'
+  tests: [tests/unit/test_evaluation_dataset_control.py::DatasetControlTests::test_same_transaction_set_cannot_cross_splits_with_changed_metadata]
+
+- id: case-note-downgrade-guard
+  control: populated case-note tables cannot be downgraded away
+  file: src/finagent/database/migrations/versions/0017_case_notes.py
+  find: '    if has_notes:'
+  replace: '    if False:'
+  tests: [tests/integration/test_case_note_downgrade_safety.py::test_populated_note_tables_block_downgrade]
+
+- id: case-note-downgrade-lock
+  control: note writes cannot race the downgrade emptiness check
+  file: src/finagent/database/migrations/versions/0017_case_notes.py
+  find: '    op.execute("LOCK TABLE case_notes, case_note_payloads IN ACCESS EXCLUSIVE MODE")'
+  replace: '    pass  # synthetic mutation removes lock'
+  tests: [tests/integration/test_case_note_downgrade_safety.py::test_concurrent_note_insert_cannot_race_empty_downgrade]
+
+- id: evidence-quality-versioning
+  control: freshness and completeness changes cannot reuse stale evidence
+  file: src/finagent/services/evidence_service/items.py
+  find: 'current.freshness != data.freshness or current.completeness != data.completeness'
+  replace: 'False'
+  tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
+
+- id: evidence-source-versioning
+  control: a changed source system cannot retain the previous source attribution
+  file: src/finagent/services/evidence_service/items.py
+  find: '    source_changed = current is not None and current.source_system != data.source_system'
+  replace: '    source_changed = False'
+  tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
+
+- id: evidence-classification-versioning
+  control: classification changes cannot retain stale evidence metadata
+  file: src/finagent/services/evidence_service/items.py
+  find: '    classification_changed = current is not None and current.classification != data.classification'
+  replace: '    classification_changed = False'
+  tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
+
+- id: evidence-timestamp-regression
+  control: older timestamps invalidate the reviewed evidence
+  file: src/finagent/services/evidence_service/items.py
+  find: 'and (data.as_of is None or data.as_of < current.as_of)'
+  replace: 'and False'
+  tests: [tests/integration/test_aml_workflow.py::test_evidence_quality_change_invalidates_pending_review]
+
+- id: operation-key-case-target
+  control: operation replay is bound to the original case and target
+  file: src/finagent/services/workflow_service/external_ops.py
+  find: "            or op.case_id != spec.case_id\n            or op.target_system != effect.target_system\n"
+  replace: ""
+  tests: [tests/recovery/test_fault_recovery.py::test_operation_key_cannot_replay_for_different_case_or_target]
+
+- id: operation-probe-exception
+  control: failed probe requires reconciliation rather than leaving a sent operation
+  file: src/finagent/services/workflow_service/external_ops.py
+  find: '        return ProbeResult.UNKNOWN'
+  replace: '        raise'
+  tests: [tests/recovery/test_fault_recovery.py::test_probe_failure_requires_reconciliation]
+
+- id: case-probe-unknown
+  control: unknown case status probe responses are not treated as absent
+  file: src/finagent/integrations/sources.py
+  find: "        return ProbeResult.UNKNOWN\n\n\nclass HttpNotificationAdapter:"
+  replace: "        return ProbeResult.NOT_FOUND\n\n\nclass HttpNotificationAdapter:"
+  tests: [tests/unit/test_connector_probe_unknown.py]
+
+- id: notification-probe-unknown
+  control: unknown notification status probe responses are not treated as absent
+  file: src/finagent/integrations/sources.py
+  find: "        if body.get(\"state\") == \"NOT_FOUND\":\n            return DeliveryStatus.NOT_FOUND\n        return DeliveryStatus.UNKNOWN"
+  replace: "        if body.get(\"state\") == \"NOT_FOUND\":\n            return DeliveryStatus.NOT_FOUND\n        return DeliveryStatus.NOT_FOUND"
+  tests: [tests/unit/test_connector_probe_unknown.py]
+
+- id: case-write-acknowledgment
+  control: malformed case write acknowledgments cannot confirm an operation
+  file: src/finagent/integrations/sources.py
+  find: '        if not isinstance(reference, str) or not reference.strip():'
+  replace: '        if False:'
+  tests: [tests/recovery/test_fault_recovery.py::test_missing_write_acknowledgment_requires_reconciliation]
+
+- id: case-write-acknowledgment-mismatch
+  control: contradictory case write acknowledgments require reconciliation
+  file: src/finagent/integrations/sources.py
+  find: '        if body.get("case_ref") != self._case or body.get("status") != self._status:'
+  replace: '        if False:'
+  tests: [tests/recovery/test_fault_recovery.py::test_mismatched_write_acknowledgment_requires_reconciliation, tests/unit/test_connector_status_key_binding.py::test_acknowledgment_missing_binding_with_reference_is_inconsistent]
+
+- id: case-probe-binding
+  control: applied case-status probes must identify the requested case and status
+  file: src/finagent/integrations/sources.py
+  find: '            if body.get("case_ref") == self._case and body.get("status") == self._status:'
+  replace: '            if True:'
+  tests: [tests/recovery/test_fault_recovery.py::test_unbound_applied_probe_requires_reconciliation]
+
+- id: source-document-customer-binding
+  control: document content access requires the listed document to belong to the requested customer
+  file: src/finagent/integrations/sources.py
+  find: '        if any(doc.customer_ref != customer_ref for doc in docs):'
+  replace: '        if False:'
+  tests: [tests/unit/test_source_binding.py::test_cross_customer_document_never_reaches_content_connector]
+
+- id: source-list-response-shape
+  control: missing list data cannot be treated as an empty complete response
+  file: src/finagent/integrations/sources.py
+  find: '        items = body.get("items")'
+  replace: '        items = body.get("items", [])'
+  tests: [tests/unit/test_source_binding.py::test_kyc_documents_require_a_list]
+
+- id: transaction-cursor-shape
+  control: malformed pagination cursors cannot mark a transaction window complete
+  file: src/finagent/integrations/sources.py
+  find: '            if next_cursor is not None and not isinstance(next_cursor, str):'
+  replace: '            if False:'
+  tests: [tests/unit/test_transaction_cursor_validation.py::test_non_string_cursor_cannot_prove_the_end]
+
+- id: transaction-cursor-presence
+  control: an omitted pagination cursor cannot mark a transaction window complete
+  file: src/finagent/integrations/sources.py
+  find: "            if \"next_cursor\" not in body:\n                missing_cursor = True\n                break\n            next_cursor = body[\"next_cursor\"]"
+  replace: '            next_cursor = body.get("next_cursor")'
+  tests: [tests/unit/test_transaction_cursor_validation.py::test_missing_cursor_does_not_prove_end_of_window]
+
+- id: retention-intent-case-lock
+  control: concurrent legal holds are observed before preparing a document retention intent
+  file: src/finagent/services/governance_service/document_retention_intent.py
+  find: '        select(Case).where(Case.tenant_id == ctx.tenant_id, Case.id == case_id).with_for_update()'
+  replace: '        select(Case).where(Case.tenant_id == ctx.tenant_id, Case.id == case_id)'
+  tests: [tests/integration/test_documents_evidence.py::test_retention_intent_rechecks_hold_after_concurrent_commit]
+
+- id: purged-document-link-denial
+  control: document links are not issued when stored content is absent
+  file: src/finagent/services/document_service/downloads.py
+  find: '    if not version.storage_key:'
+  replace: '    if False:'
+  tests: [tests/integration/test_documents_evidence.py::test_purged_content_is_not_shown_or_issued_as_downloadable]
+
+- id: purged-document-view
+  control: purged document metadata is not presented as downloadable
+  file: src/finagent/services/document_service/queries.py
+  find: '        "downloadable": bool(v.storage_key) and v.status not in ("QUARANTINED", "RECEIVED"),'
+  replace: '        "downloadable": v.status not in ("QUARANTINED", "RECEIVED"),'
+  tests: [tests/integration/test_documents_evidence.py::test_purged_content_is_not_shown_or_issued_as_downloadable]
+
+- id: connector-dot-segment-boundary
+  control: dot-segment identifiers cannot escape their connector path
+  file: src/finagent/integrations/http_client.py
+  find: '            if value in (".", "..") or not _PARAM.fullmatch(value):'
+  replace: '            if not _PARAM.fullmatch(value):'
+  tests: [tests/unit/test_connector_dot_segments.py::test_dot_segment_identifier_is_rejected_before_request]
+
+- id: case-ack-case-contradiction-before-reference
+  control: a contradictory case reference cannot be masked by a missing acknowledgment reference
+  file: src/finagent/integrations/sources.py
+  find: '            or ("case_ref" in body and body["case_ref"] != self._case)'
+  replace: '            or False'
+  tests: [tests/unit/test_connector_status_key_binding.py::test_conflicting_acknowledgment_is_inconsistent_even_without_reference]
+
+- id: case-ack-status-contradiction-before-reference
+  control: a contradictory case status cannot be masked by a missing acknowledgment reference
+  file: src/finagent/integrations/sources.py
+  find: '            or ("status" in body and body["status"] != self._status)'
+  replace: '            or False'
+  tests: [tests/unit/test_connector_status_key_binding.py::test_conflicting_acknowledgment_is_inconsistent_even_without_reference]

@@ -3,7 +3,7 @@
 FROM python:3.12-slim AS build
 WORKDIR /build
 COPY requirements.lock ./
-RUN pip install --no-cache-dir --prefix=/install -c requirements.lock "pypdf>=6.21.4,<7" "defusedxml>=0.7,<0.8"
+RUN pip install --no-cache-dir --prefix=/install -c requirements.lock "pypdf>=7.2.0,<8" "defusedxml>=0.7,<0.8"
 
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
