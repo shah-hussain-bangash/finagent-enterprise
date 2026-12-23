@@ -129,6 +129,36 @@ def test_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any, 
     assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
 
 
+def test_conflicting_document_values_both_survive_report_assembly(prep: Prepared) -> None:
+    facts = prep.facts()
+    scope, _provider = prep.scope()
+    assert facts.documents
+    document = facts.documents[0]
+    document["fields_available"] = True
+    document["fields"] = [
+        {
+            "field_key": "full_name",
+            "value": "Synthetic Alice",
+            "value_state": "PRESENT",
+            "validation_status": "CONFLICTING",
+        },
+        {
+            "field_key": "full_name",
+            "value": "Synthetic Bob",
+            "value_state": "PRESENT",
+            "validation_status": "CONFLICTING",
+        },
+    ]
+    facts.documents = [document]
+    result = run_simple("CAP-DOCUMENT", facts, scope)
+    conflicts = [f for f in result.accepted if "full_name" in f["claim"]]
+    assert len(conflicts) == 2 and len({f["claim_id"] for f in conflicts}) == 2
+    report = run_report(facts, scope, [result])
+    report_claims = [f["claim"] for f in report.accepted]
+    assert any("Synthetic Alice" in claim for claim in report_claims)
+    assert any("Synthetic Bob" in claim for claim in report_claims)
+
+
 @pytest.mark.req(
     "AER-005",
     "AER-006",

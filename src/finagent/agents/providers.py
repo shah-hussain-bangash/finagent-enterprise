@@ -401,7 +401,7 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
             )
             continue
 
-        for item in document.get("fields", []):
+        for index, item in enumerate(document.get("fields", [])):
             page = item.get("page")
             row = item.get("row")
 
@@ -413,7 +413,7 @@ def _document(inp: Mapping[str, object]) -> dict[str, object]:
                 provenance = "document"
 
             evidence_id = document["evidence_ref"].removeprefix("ev:")
-            claim_id = (f"doc-{evidence_id}-{item['field_key']}")[:64].replace(" ", "_")
+            claim_id = f"doc-{evidence_id}-field-{index}"
             selection = document.get("kyc_selection")
             selection_note = f"; {selection}" if selection else ""
 
