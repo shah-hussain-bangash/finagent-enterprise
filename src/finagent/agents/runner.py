@@ -329,12 +329,12 @@ def _finish(
         JsonDict,
         output.limitations.model_dump(),
     )
-    required_code = {
-        "AG-AML": "TRANSACTION_WINDOW_UNVERIFIED",
-        "CAP-DOCUMENT": "DOCUMENT_FIELDS_UNAVAILABLE",
-    }.get(cap_id)
-    if required_code is not None and report.passed:
-        required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") == required_code]
+    required_codes = {
+        "AG-AML": {"TRANSACTION_WINDOW_UNVERIFIED"},
+        "CAP-DOCUMENT": {"DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED"},
+    }.get(cap_id, set())
+    if required_codes and report.passed:
+        required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]
         current_missing = cast(list[str], limitations["missing_evidence"])
         limitations["missing_evidence"] = list(dict.fromkeys([*required_limits, *current_missing]))[:50]
 
@@ -435,17 +435,17 @@ def run_simple(
     extra: set[Decimal] = facts.checklist_numbers if cap_id == "AG-KYC" else set()
 
     report = validate_output(output, _ctx(facts, extra=extra))
-    required_code = {
-        "AG-AML": "TRANSACTION_WINDOW_UNVERIFIED",
-        "CAP-DOCUMENT": "DOCUMENT_FIELDS_UNAVAILABLE",
-    }.get(cap_id)
+    required_codes = {
+        "AG-AML": {"TRANSACTION_WINDOW_UNVERIFIED"},
+        "CAP-DOCUMENT": {"DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED"},
+    }.get(cap_id, set())
     if (
-        required_code is not None
+        required_codes
         and report.status == "SUCCEEDED"
-        and any(gap.get("code") == required_code for gap in facts.gaps)
+        and any(gap.get("code") in required_codes for gap in facts.gaps)
     ):
         report.status = "PARTIAL"
-        report.notes.append(f"Status downgraded to PARTIAL: {required_code} requires review.")
+        report.notes.append("Status downgraded to PARTIAL: evidence limitations require review.")
 
     return _finish(
         cap_id,
@@ -599,7 +599,11 @@ def run_report(
                 "capability_id": upstream_result.capability_id,
             }
 
-    required_codes = {"TRANSACTION_WINDOW_UNVERIFIED", "DOCUMENT_FIELDS_UNAVAILABLE"}
+    required_codes = {
+        "TRANSACTION_WINDOW_UNVERIFIED",
+        "DOCUMENT_FIELDS_UNAVAILABLE",
+        "DOCUMENT_SUMMARY_TRUNCATED",
+    }
     required_limits = [str(gap["detail"]) for gap in facts.gaps if gap.get("code") in required_codes]
     missing: list[str] = [str(gap["detail"]) for gap in facts.runtime_gaps]
     missing += [str(gap["detail"]) for gap in facts.snapshot.gaps if gap.get("code") in required_codes]

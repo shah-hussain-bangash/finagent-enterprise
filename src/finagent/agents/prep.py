@@ -645,6 +645,30 @@ def prepare(
         for d in items
         if d.source_type == "DOCUMENT_EXTRACTION"
     ]
+    field_counts = []
+    for item in items:
+        if item.source_type != "DOCUMENT_EXTRACTION":
+            continue
+        fields = document_fields(evidence_content(item))
+        field_counts.append(
+            None if fields is None else sum(not f["field_key"].startswith("transaction.") for f in fields)
+        )
+    if (
+        any(count is not None and count > 30 for count in field_counts)
+        or sum(1 if count is None else min(count, 30) for count in field_counts) > 60
+    ):
+        facts.runtime_gaps.append(
+            {
+                "code": "DOCUMENT_SUMMARY_TRUNCATED",
+                "severity": "REVIEW",
+                "source_type": "DOCUMENT_EXTRACTION",
+                "source_ref": None,
+                "detail": (
+                    "Document summary is limited to 30 fields per document and 60 findings; "
+                    "review the complete evidence."
+                ),
+            }
+        )
     return facts
 
 
@@ -678,7 +702,12 @@ def minimized_facts(
             "customer": {k: p.get(k) for k in ("customer_type", "occupation", "expected_monthly_turnover")},
         }
     if capability_id == "CAP-DOCUMENT":
-        return {"documents": facts.documents}
+        return {
+            "documents": facts.documents,
+            "summary_limitations": [
+                str(g["detail"]) for g in facts.gaps if g.get("code") == "DOCUMENT_SUMMARY_TRUNCATED"
+            ],
+        }
     return dict(extra or {})
 
 

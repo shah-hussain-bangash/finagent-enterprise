@@ -85,16 +85,17 @@ def test_window_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) ->
     assert report.status == "PARTIAL" and detail in report.limitations["missing_evidence"]
 
 
-def test_malformed_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any) -> None:
+@pytest.mark.parametrize("gap_code", ["DOCUMENT_FIELDS_UNAVAILABLE", "DOCUMENT_SUMMARY_TRUNCATED"])
+def test_document_gap_survives_model_omission(prep: Prepared, monkeypatch: Any, gap_code: str) -> None:
     from finagent.agents.providers import RESPONDERS
 
     facts = prep.facts()
     scope, _provider = prep.scope()
-    detail = "Saved document field records are unavailable or malformed; review is required."
+    detail = "Synthetic document limitation requires review."
     facts.snapshot.gaps = [
         *facts.snapshot.gaps,
         {
-            "code": "DOCUMENT_FIELDS_UNAVAILABLE",
+            "code": gap_code,
             "severity": "REVIEW",
             "source_type": "DOCUMENT_EXTRACTION",
             "source_ref": "synthetic",

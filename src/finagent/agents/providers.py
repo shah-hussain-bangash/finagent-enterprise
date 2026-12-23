@@ -375,12 +375,13 @@ class _DocumentItem(TypedDict):
 
 class _DocumentFacts(TypedDict):
     documents: NotRequired[list[_DocumentItem]]
+    summary_limitations: NotRequired[list[str]]
 
 
 def _document(inp: Mapping[str, object]) -> dict[str, object]:
     facts = cast(_DocumentFacts, inp["facts"])
     findings: list[dict[str, object]] = []
-    missing: list[str] = []
+    missing: list[str] = list(facts.get("summary_limitations", []))
 
     for document in facts.get("documents", []):
         document_type = document["document_type"]
